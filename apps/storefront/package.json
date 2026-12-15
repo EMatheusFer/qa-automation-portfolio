@@ -1,0 +1,33 @@
+{
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@storybook/addon-a11y": "^11.0.6",
+    "@storybook/addon-docs": "^11.0.6",
+    "@storybook/vue3-vite": "^11.0.6",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "storybook": "^11.0.6",
+    "storybook-addon-pseudo-states": "^11.0.6",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vue-tsc": "^3.4.1"
+  },
+  "name": "@qa-portfolio/storefront",
+  "private": true,
+  "scripts": {
+    "build": "vue-tsc -b && vite build",
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "typecheck": "vue-tsc -b --noEmit",
+    "storybook": "storybook dev --host 127.0.0.1 -p 6006",
+    "build-storybook": "storybook build"
+  },
+  "type": "module",
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=22.12"
+  }
+}

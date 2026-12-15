@@ -14,7 +14,8 @@ Convenções deste projeto, válidas para qualquer agente de IA ou pessoa trabal
 
 ## Convenções de testabilidade
 
-- Todo elemento interativo relevante tem `data-testid` estável e descritivo.
+- Todo elemento interativo relevante tem `data-testid` estável, descritivo e único: um para cada botão/elemento, sem repetir na mesma tela. Em listas, o testid inclui o id ou o slug do nome do item (ex.: `add-to-cart-prod_headphones`, `remove-item-aurora-headphones`). Testid repetido reprova no Code Review.
+- Workers paralelos isolam dados pelo header `x-test-run-id`; seed/reset/purge nunca vazam entre namespaces.
 - Estado previsível: dados de seed conhecidos e forma de resetar o estado antes dos testes.
 - Nada de depender de rede externa, relógio real ou aleatoriedade sem seed nos cenários testados.
 

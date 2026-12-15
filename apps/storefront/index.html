@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="A testable e-commerce storefront built for Cypress and Playwright automation."
+    />
+    <title>QA Store — Testable E-commerce</title>
+    <script>
+      // Apply the saved theme and language before first paint (no theme flash).
+      (function () {
+        try {
+          var theme = window.localStorage.getItem("qa-store-theme");
+          if (theme !== "light" && theme !== "dark") {
+            theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          }
+          document.documentElement.dataset.theme = theme;
+          var locale = window.localStorage.getItem("qa-store-locale");
+          document.documentElement.lang = locale === "pt-BR" ? "pt-BR" : "en";
+        } catch (error) {
+          document.documentElement.dataset.theme = "light";
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

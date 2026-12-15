@@ -1,0 +1,33 @@
+{
+  "description": "QA automation portfolio: Cypress (JS), Playwright (TS), a Vue 3 storefront and a Node/TypeScript API.",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "name": "qa-automation-portfolio",
+  "private": true,
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "dev:api": "npm run dev --workspace @qa-portfolio/api",
+    "dev:web": "npm run dev --workspace @qa-portfolio/storefront",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "storybook": "npm run storybook --workspace @qa-portfolio/storefront",
+    "build-storybook": "npm run build-storybook --workspace @qa-portfolio/storefront",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*"
+  ],
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}
