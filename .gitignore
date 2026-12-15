@@ -1,0 +1,21 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.*
+!.env.example
+
+# Cypress
+tests/cypress/cypress/screenshots/
+tests/cypress/cypress/videos/
+tests/cypress/cypress/downloads/
+
+# Playwright
+tests/playwright/test-results/
+tests/playwright/playwright-report/
+tests/playwright/blob-report/
+tests/playwright/playwright/.cache/
+
+.DS_Store
+*.log
