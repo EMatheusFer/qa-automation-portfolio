@@ -74,3 +74,17 @@ export const HintAndError: Story = {
   },
 };
 export const FocusVisible: Story = { parameters: { pseudo: { focusVisible: true } } };
+export const WithAction: Story = {
+  render: () => ({
+    components: { BaseInput },
+    setup: () => ({ value: ref("correct-horse") }),
+    template: `
+      <div style="max-width:24rem">
+        <BaseInput v-model="value" label="Password" type="password" test-id="story-input-action">
+          <template #action>
+            <button type="button" data-testid="story-input-action-button" style="min-height:var(--touch-target-min);min-width:var(--touch-target-min);padding:var(--space-2) var(--space-3);border:0;border-radius:var(--radius-md);background:transparent;color:var(--color-text-muted);font:inherit;font-size:var(--text-sm);font-weight:600;cursor:pointer">Show</button>
+          </template>
+        </BaseInput>
+      </div>`,
+  }),
+};

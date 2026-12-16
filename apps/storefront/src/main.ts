@@ -13,6 +13,13 @@ import "@fontsource/ibm-plex-mono/latin-600.css";
 import "@fontsource/ibm-plex-mono/latin-ext-600.css";
 import { createApp } from "vue";
 import App from "./App.vue";
+import { useSession } from "./auth/useSession";
+import { createStoreRouter } from "./router";
 import "./style.css";
 
-createApp(App).mount("#app");
+// Start the session check immediately so the header reflects the real
+// state as soon as GET /api/auth/me answers; the router guard awaits
+// the same request for protected and guest-only pages.
+void useSession().init();
+
+createApp(App).use(createStoreRouter()).mount("#app");

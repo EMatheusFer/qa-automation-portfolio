@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from "vue";
+import { computed, ref, useId, useSlots } from "vue";
 
 const props = withDefaults(
   defineProps<{
@@ -28,13 +28,22 @@ const props = withDefaults(
   },
 );
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
+const slots = useSlots();
 const inputId = useId();
+const inputRef = ref<HTMLInputElement | null>(null);
+const hasAction = computed(() => Boolean(slots.action));
 const describedBy = computed(() => {
   const ids: string[] = [];
   if (props.hint) ids.push(`${inputId}-hint`);
   if (props.error) ids.push(`${inputId}-error`);
   return ids.length ? ids.join(" ") : undefined;
 });
+
+/** Lets forms move focus to the first invalid field after a submit. */
+function focus() {
+  inputRef.value?.focus();
+}
+defineExpose({ focus });
 </script>
 
 <template>
@@ -42,22 +51,32 @@ const describedBy = computed(() => {
     <label class="base-input__label" :for="inputId">
       {{ label }}<span v-if="required" aria-hidden="true"> *</span>
     </label>
-    <input
-      :id="inputId"
-      class="base-input__field"
-      :class="{ 'base-input__field--error': error }"
-      :type="type"
-      :value="modelValue"
-      :placeholder="placeholder"
-      :name="name"
-      :autocomplete="autocomplete"
-      :disabled="disabled"
-      :required="required"
-      :aria-invalid="error ? true : undefined"
-      :aria-describedby="describedBy"
-      :data-testid="testId"
-      @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
-    />
+    <div class="base-input__control">
+      <input
+        :id="inputId"
+        ref="inputRef"
+        class="base-input__field"
+        :class="{
+          'base-input__field--error': error,
+          'base-input__field--with-action': hasAction,
+        }"
+        :type="type"
+        :value="modelValue"
+        :placeholder="placeholder"
+        :name="name"
+        :autocomplete="autocomplete"
+        :disabled="disabled"
+        :required="required"
+        :aria-invalid="error ? true : undefined"
+        :aria-describedby="describedBy"
+        :data-testid="testId"
+        @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
+      />
+      <!-- Optional inline action (for example the password show/hide toggle). -->
+      <div v-if="hasAction" class="base-input__action">
+        <slot name="action" />
+      </div>
+    </div>
     <p v-if="hint" :id="`${inputId}-hint`" class="base-input__hint">{{ hint }}</p>
     <p v-if="error" :id="`${inputId}-error`" class="base-input__error" role="alert">{{ error }}</p>
   </div>
@@ -73,6 +92,9 @@ const describedBy = computed(() => {
   font-weight: 600;
   color: var(--color-text);
 }
+.base-input__control {
+  position: relative;
+}
 .base-input__field {
   min-height: var(--touch-target-min);
   width: 100%;
@@ -84,6 +106,18 @@ const describedBy = computed(() => {
   color: var(--color-text);
   font: inherit;
   font-size: var(--text-base);
+}
+/* Room for the inline action so typed text never slides under it. */
+.base-input__field--with-action {
+  padding-right: 7rem;
+}
+.base-input__action {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
 }
 .base-input__field::placeholder {
   color: var(--color-text-muted);

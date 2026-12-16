@@ -1,3 +1,6 @@
+import { API_BASE_URL } from "../lib/api";
+import type { Locale } from "../i18n/messages";
+
 /**
  * Catalog data source for the showcase.
  *
@@ -8,7 +11,7 @@
  * fixture must change in the same PR.
  */
 
-export type Locale = "en" | "pt-BR";
+export type { Locale };
 export type Category = "audio" | "wearables" | "home" | "gaming";
 
 export interface LocalizedText {
@@ -152,8 +155,6 @@ export const demoProducts: CatalogProduct[] = [
 ];
 
 export type CatalogSource = "api" | "demo";
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:3333";
 
 /**
  * Loads the catalog from the API, falling back to the demo fixture when the

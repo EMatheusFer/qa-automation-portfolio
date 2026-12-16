@@ -679,6 +679,9 @@ describe("auth API", () => {
     });
     expect(allowed.headers["access-control-allow-origin"]).toBe("http://localhost:5173");
     expect(allowed.headers["access-control-allow-credentials"]).toBe("true");
+    // The login screen reads the lockout wait from Retry-After, which the
+    // browser only reveals cross-origin when CORS exposes it.
+    expect(allowed.headers["access-control-expose-headers"]).toContain("retry-after");
 
     const denied = await api.inject({
       method: "GET",
