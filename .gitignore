@@ -19,3 +19,8 @@ tests/playwright/playwright/.cache/
 
 .DS_Store
 *.log
+
+# Storybook
+storybook-static/
+**/storybook-static/
+*.tsbuildinfo
