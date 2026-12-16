@@ -7,14 +7,15 @@ End-to-end test automation portfolio by **Matheus** ([@EMatheusFer](https://gith
 ## Available now
 
 - **Design system and Storybook** — monochrome grayscale identity, light and dark themes from day one, design tokens as the single source of truth, WCAG 2.2 AA rules, and an axe-core accessibility panel for manual checks on each story (automated a11y checks in CI are planned, see below). Rules live in [docs/design-system.md](docs/design-system.md).
-- **Storefront showcase (Vue 3 + TypeScript)** — bilingual EN/PT-BR product grid with accent-insensitive search in both languages, theme toggle, and stable, unique `data-testid` selectors (for example `add-to-cart-prod_headphones`). It consumes the API when available and falls back to a documented demo catalog that mirrors the API seed.
+- **Storefront (Vue 3 + TypeScript + Vue Router)** — bilingual EN/PT-BR product grid with accent-insensitive search in both languages, theme toggle, and stable, unique `data-testid` selectors (for example `add-to-cart-prod_headphones`). The catalog consumes the API when available and falls back to a documented demo catalog that mirrors the API seed.
+- **Authentication screens** — register, sign in (with "remember me"), forgot/reset password and a protected "My account" page, in EN/PT-BR and light/dark, talking to the real auth API with the httpOnly session cookie (`credentials: "include"`). There is deliberately **no demo fallback for auth**: if the API is down, the screens show an honest connection error instead of simulating a login. The header reflects `GET /api/auth/me`, visitors sent to sign in return to the page they asked for through an open-redirect-safe `redirect` parameter, duplicate emails error on the email field, login errors stay generic, and the lockout message uses the API's `Retry-After`. Form errors sit next to their field in text (never color alone), focus moves to the first error, and every new component and form state is in Storybook in the same PR.
 - **Catalog API (Node.js + TypeScript + Fastify)** — product list/detail with search, category filter, sorting and pagination, plus test-only seed/reset/purge endpoints for automation. Parallel test workers are isolated by the `x-test-run-id` header, so one worker's purge never leaks into another worker's catalog.
 - **Authentication API** — registration (active immediately, signed in on sign-up), login/logout, "who am I", login lockout and password reset, with an httpOnly session cookie and scrypt password hashing (Node built-ins, no extra dependency). Users, sessions and reset tokens are isolated per `x-test-run-id` namespace like the catalog, with test-only user seed/purge-by-id endpoints. State is in-memory and reset tokens have no email delivery yet — see the limitations under the contract below.
-- **CI with GitHub Actions** — lint, formatting check, typecheck, API tests, app builds and the Storybook build on every pull request and on pushes to `main`.
+- **CI with GitHub Actions** — lint, formatting check, typecheck, API and storefront unit tests, app builds and the Storybook build on every pull request and on pushes to `main`.
 
 ## Planned
 
-- Full e-commerce flows: authentication screens, cart, checkout with form validation, orders, and an admin area.
+- Remaining e-commerce flows: product page, cart (including merging a visitor cart into the account cart at sign-in), checkout with form validation, orders, and an admin area.
 - Email delivery for password reset tokens, and database persistence for users and sessions (today the state is in-memory and reset tokens are only retrievable through the test API — see limitations below).
 - **Cypress suite (JavaScript)** and **Playwright suite (TypeScript)** covering the same user journeys, UI and API, so the two approaches can be compared side by side: endpoint capture, seed/purge through requests, network simulation, parallelism with data isolation, and failure artifacts (screenshots, videos, traces).
 - Automated Storybook accessibility tests with `@storybook/addon-vitest`, so axe-core violations fail CI instead of only appearing in the manual a11y panel.
@@ -39,7 +40,7 @@ Every piece of this stack is free:
 qa-automation-portfolio/
 ├── apps/
 │   ├── api/               # Node/TypeScript catalog + auth API with test endpoints
-│   └── storefront/        # Vue 3 storefront + Storybook design system
+│   └── storefront/        # Vue 3 storefront (catalog + auth screens) + Storybook
 ├── docs/                  # design system rules and decisions
 └── .github/workflows/     # CI pipeline
 # Planned: tests/cypress (JS) and tests/playwright (TS)
@@ -53,9 +54,10 @@ qa-automation-portfolio/
 - [x] Catalog API with namespaced seed/reset/purge for parallel workers
 - [x] Authentication API: sessions, lockout, password reset token flow, namespaced test users (in-memory state; email delivery and database persistence still planned)
 - [x] Storefront showcase consuming the API (demo fallback documented)
+- [x] Authentication screens: register, sign in, password recovery, protected account page, session-aware header (no demo fallback for auth)
 - [x] CI: lint, format check, typecheck, tests, builds, Storybook build
 - [ ] Email delivery for password recovery and database-backed auth state
-- [ ] Full store flows (auth, cart, checkout, orders, admin)
+- [ ] Remaining store flows (product page, cart, checkout, orders, admin)
 - [ ] Cypress suite (JS) with page objects and API tests
 - [ ] Playwright suite (TS) with fixtures and API tests
 - [ ] CI running both E2E suites with failure artifacts
@@ -78,6 +80,14 @@ npm test
 npm run build
 npm run build-storybook
 ```
+
+### Storefront configuration
+
+| Variable            | Default                 | Purpose                                                         |
+| ------------------- | ----------------------- | --------------------------------------------------------------- |
+| `VITE_API_BASE_URL` | `http://127.0.0.1:3333` | API base URL baked in at build time (catalog and auth share it) |
+
+Routes: `/` (catalog), `/register`, `/login`, `/forgot-password`, `/reset-password?token=...` and the protected `/account`. The router uses history mode, so any static host must serve `index.html` as the fallback for unknown paths (the Vite dev/preview servers already do).
 
 ### API configuration
 
@@ -112,7 +122,7 @@ Test-only endpoints (test API enabled, never in production): `POST /api/test/see
 
 Known limitations of this slice:
 
-- **No email delivery yet.** `POST /api/auth/password/forgot` creates a reset token, but outside the test API the token is not delivered anywhere, so password recovery can currently only be completed through the test API. The endpoint's generic response deliberately says a token "has been created" instead of claiming a link was sent, while staying identical for registered and unregistered emails so it cannot enumerate accounts. Email delivery is planned.
+- **No email delivery yet.** `POST /api/auth/password/forgot` creates a reset token, but outside the test API the token is not delivered anywhere. The forgot-password screen therefore says honestly that a token "has been created" (never that an email was sent), identically for registered and unregistered emails; locally, the token is retrieved through the test API and opened as `/reset-password?token=...` to complete recovery on the reset screen. Email delivery is planned.
 - **In-memory state.** Users, sessions, reset tokens and login counters (like the catalog) live in process memory and disappear when the API restarts. Database persistence is planned.
 - **Deployment requirement.** Any real deployment must set `NODE_ENV=production`: the test API being force-disabled and the session cookie's `Secure` attribute both depend on it.
 

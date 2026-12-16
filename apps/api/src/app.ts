@@ -167,7 +167,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     credentials: true,
     methods: ["GET", "POST", "DELETE", "OPTIONS"],
     allowedHeaders: ["content-type", TEST_RUN_ID_HEADER],
-    exposedHeaders: [TEST_RUN_ID_HEADER],
+    // Retry-After must be exposed or the browser hides the login-lockout
+    // wait time from cross-origin fetch, and the login screen cannot tell
+    // the user how long to wait.
+    exposedHeaders: [TEST_RUN_ID_HEADER, "retry-after"],
   });
 
   /**

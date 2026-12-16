@@ -1,0 +1,289 @@
+/**
+ * UI copy for the storefront shell, catalog and auth screens.
+ *
+ * English is the primary locale and PT-BR the second, per the portfolio
+ * rules. The `Messages` type is derived from the English dictionary and
+ * the PT-BR dictionary must satisfy it, so a missing translation is a
+ * type error instead of a blank string at runtime. No i18n library: two
+ * locales and a typed dictionary cover this store without extra weight.
+ */
+
+export type Locale = "en" | "pt-BR";
+
+const en = {
+  app: {
+    tagline: "Demo store for test automation",
+    footerNote: "QA Automation Portfolio",
+    skipToContent: "Skip to content",
+    language: "Language",
+    cart: "Cart",
+  },
+  titles: {
+    home: "QA Store — Testable E-commerce",
+    login: "Sign in — QA Store",
+    register: "Create account — QA Store",
+    forgotPassword: "Forgot your password — QA Store",
+    resetPassword: "Set a new password — QA Store",
+    account: "My account — QA Store",
+    notFound: "Page not found — QA Store",
+  },
+  header: {
+    mainNav: "Main",
+    signIn: "Sign in",
+    createAccount: "Create account",
+    signOut: "Sign out",
+    signingOut: "Signing out…",
+    myAccount: "My account",
+    accountLinkLabel: (name: string) => `My account: ${name}`,
+    checkingSession: "Checking session…",
+    sessionUnavailable: "Session unavailable",
+    retrySession: "Retry",
+    signOutError: "We could not sign you out. Check your connection and try again.",
+  },
+  home: {
+    heading: "Featured products",
+    intro: "A simple showcase proving the monochrome design system in light and dark themes.",
+    searchLabel: "Search products",
+    searchPlaceholder: "Search by name or category",
+    results: (count: number) => `${count} product(s)`,
+    empty: "No products found.",
+    loading: "Loading products…",
+    sourceApi: "Catalog loaded from the API",
+    sourceDemo: "API unavailable: showing the demo catalog",
+  },
+  validation: {
+    nameRequired: "Enter your name.",
+    nameTooLong: "Name must be 100 characters or fewer.",
+    emailRequired: "Enter your email.",
+    emailInvalid: "Enter a valid email address.",
+    passwordRequired: "Enter your password.",
+    passwordTooShort: "Password must be at least 8 characters.",
+    passwordTooLong: "Password must be 128 characters or fewer.",
+  },
+  auth: {
+    name: "Name",
+    email: "Email",
+    password: "Password",
+    newPassword: "New password",
+    showPassword: "Show",
+    hidePassword: "Hide",
+    showPasswordLabel: "Show password",
+    hidePasswordLabel: "Hide password",
+    passwordHint: "At least 8 characters. No symbol or uppercase rules.",
+    emailPlaceholder: "you@example.com",
+    namePlaceholder: "Your full name",
+    unavailable:
+      "We could not reach the server, so nothing was confirmed. Check that the API is running and try again.",
+    genericError: "Something went wrong. Check your details and try again.",
+  },
+  login: {
+    title: "Sign in",
+    subtitle: "Welcome back. Sign in to continue shopping.",
+    rememberMe: "Remember me for 30 days",
+    submit: "Sign in",
+    forgotPassword: "Forgot your password?",
+    noAccount: "New to QA Store?",
+    createAccount: "Create an account",
+    invalidCredentials: "Invalid email or password.",
+    locked: (wait: string) => `Too many failed attempts. Please wait ${wait} before trying again.`,
+    signInToContinue: "Sign in to continue to the page you asked for.",
+    resetSuccess: "Your password has been reset. Sign in with the new password.",
+  },
+  register: {
+    title: "Create account",
+    subtitle: "Create your account and start shopping right away — no email confirmation needed.",
+    submit: "Create account",
+    haveAccount: "Already have an account?",
+    signIn: "Sign in",
+    emailTaken: "An account with this email already exists. Try signing in instead.",
+  },
+  forgotPassword: {
+    title: "Forgot your password?",
+    subtitle: "Enter your account email and we will create a password reset token.",
+    submit: "Continue",
+    backToSignIn: "Back to sign in",
+    changeEmail: "Use a different email",
+    // Honest copy: this slice has no email delivery, so the screen never
+    // claims a link was sent. The message is identical whether or not the
+    // email is registered, mirroring the API's anti-enumeration answer.
+    sentTitle: "Request received",
+    sent: "If an account exists for this email, a password reset token has been created. Email delivery is not available in this demo yet, so in local development the token is retrieved through the test API.",
+  },
+  resetPassword: {
+    title: "Set a new password",
+    subtitle: "Choose a new password for your account. Existing sessions will be signed out.",
+    submit: "Reset password",
+    invalidToken:
+      "This password reset link is invalid or has expired. Request a new one and try again.",
+    missingToken:
+      "This page needs a password reset token in the link. Request a new reset link to continue.",
+    requestNew: "Request a new reset link",
+    backToSignIn: "Back to sign in",
+  },
+  account: {
+    title: "My account",
+    subtitle: "Your account details.",
+    name: "Name",
+    email: "Email",
+    memberSince: "Member since",
+    continueShopping: "Continue shopping",
+    loading: "Checking your session…",
+    unavailableTitle: "We could not check your session",
+    unavailable:
+      "The server did not answer, so we cannot confirm whether you are signed in. Check that the API is running and try again.",
+    retry: "Try again",
+  },
+  notFound: {
+    title: "Page not found",
+    text: "The page you asked for does not exist in this store.",
+    backHome: "Back to the store",
+  },
+};
+
+export type Messages = typeof en;
+
+const ptBR: Messages = {
+  app: {
+    tagline: "Loja de demonstração para automação de testes",
+    footerNote: "Portfólio de automação de QA",
+    skipToContent: "Pular para o conteúdo",
+    language: "Idioma",
+    cart: "Carrinho",
+  },
+  titles: {
+    home: "QA Store — E-commerce testável",
+    login: "Entrar — QA Store",
+    register: "Criar conta — QA Store",
+    forgotPassword: "Esqueci minha senha — QA Store",
+    resetPassword: "Definir nova senha — QA Store",
+    account: "Minha conta — QA Store",
+    notFound: "Página não encontrada — QA Store",
+  },
+  header: {
+    mainNav: "Principal",
+    signIn: "Entrar",
+    createAccount: "Criar conta",
+    signOut: "Sair",
+    signingOut: "Saindo…",
+    myAccount: "Minha conta",
+    accountLinkLabel: (name: string) => `Minha conta: ${name}`,
+    checkingSession: "Verificando sessão…",
+    sessionUnavailable: "Sessão indisponível",
+    retrySession: "Tentar de novo",
+    signOutError: "Não foi possível sair. Verifique sua conexão e tente de novo.",
+  },
+  home: {
+    heading: "Produtos em destaque",
+    intro: "Vitrine simples para provar o design system monocromático, nos temas claro e escuro.",
+    searchLabel: "Buscar produtos",
+    searchPlaceholder: "Buscar por nome ou categoria",
+    results: (count: number) => `${count} produto(s)`,
+    empty: "Nenhum produto encontrado.",
+    loading: "Carregando produtos…",
+    sourceApi: "Catálogo carregado da API",
+    sourceDemo: "API indisponível: exibindo catálogo de demonstração",
+  },
+  validation: {
+    nameRequired: "Informe seu nome.",
+    nameTooLong: "O nome deve ter no máximo 100 caracteres.",
+    emailRequired: "Informe seu e-mail.",
+    emailInvalid: "Informe um e-mail válido.",
+    passwordRequired: "Informe sua senha.",
+    passwordTooShort: "A senha deve ter pelo menos 8 caracteres.",
+    passwordTooLong: "A senha deve ter no máximo 128 caracteres.",
+  },
+  auth: {
+    name: "Nome",
+    email: "E-mail",
+    password: "Senha",
+    newPassword: "Nova senha",
+    showPassword: "Mostrar",
+    hidePassword: "Ocultar",
+    showPasswordLabel: "Mostrar senha",
+    hidePasswordLabel: "Ocultar senha",
+    passwordHint: "Pelo menos 8 caracteres. Sem exigência de símbolo ou maiúscula.",
+    emailPlaceholder: "voce@exemplo.com",
+    namePlaceholder: "Seu nome completo",
+    unavailable:
+      "Não conseguimos falar com o servidor, então nada foi confirmado. Verifique se a API está rodando e tente de novo.",
+    genericError: "Algo deu errado. Confira seus dados e tente de novo.",
+  },
+  login: {
+    title: "Entrar",
+    subtitle: "Que bom te ver de volta. Entre para continuar comprando.",
+    rememberMe: "Lembrar de mim por 30 dias",
+    submit: "Entrar",
+    forgotPassword: "Esqueceu sua senha?",
+    noAccount: "Novo na QA Store?",
+    createAccount: "Criar uma conta",
+    invalidCredentials: "E-mail ou senha inválidos.",
+    locked: (wait: string) => `Tentativas demais. Aguarde ${wait} antes de tentar de novo.`,
+    signInToContinue: "Entre para continuar para a página que você pediu.",
+    resetSuccess: "Sua senha foi redefinida. Entre com a nova senha.",
+  },
+  register: {
+    title: "Criar conta",
+    subtitle: "Crie sua conta e já comece a comprar — sem confirmação por e-mail.",
+    submit: "Criar conta",
+    haveAccount: "Já tem uma conta?",
+    signIn: "Entrar",
+    emailTaken: "Já existe uma conta com este e-mail. Tente entrar em vez disso.",
+  },
+  forgotPassword: {
+    title: "Esqueceu sua senha?",
+    subtitle: "Informe o e-mail da sua conta e criaremos um token de recuperação de senha.",
+    submit: "Continuar",
+    backToSignIn: "Voltar para entrar",
+    changeEmail: "Usar outro e-mail",
+    sentTitle: "Pedido recebido",
+    sent: "Se existir uma conta com este e-mail, um token de recuperação de senha foi criado. A entrega por e-mail ainda não existe nesta demo, então no desenvolvimento local o token é obtido pela API de teste.",
+  },
+  resetPassword: {
+    title: "Definir nova senha",
+    subtitle: "Escolha uma nova senha para sua conta. As sessões existentes serão encerradas.",
+    submit: "Redefinir senha",
+    invalidToken: "Este link de recuperação é inválido ou expirou. Peça um novo e tente de novo.",
+    missingToken:
+      "Esta página precisa de um token de recuperação no link. Peça um novo link para continuar.",
+    requestNew: "Pedir um novo link de recuperação",
+    backToSignIn: "Voltar para entrar",
+  },
+  account: {
+    title: "Minha conta",
+    subtitle: "Dados da sua conta.",
+    name: "Nome",
+    email: "E-mail",
+    memberSince: "Conta criada em",
+    continueShopping: "Continuar comprando",
+    loading: "Verificando sua sessão…",
+    unavailableTitle: "Não foi possível verificar sua sessão",
+    unavailable:
+      "O servidor não respondeu, então não dá para confirmar se você está logado. Verifique se a API está rodando e tente de novo.",
+    retry: "Tentar de novo",
+  },
+  notFound: {
+    title: "Página não encontrada",
+    text: "A página que você pediu não existe nesta loja.",
+    backHome: "Voltar para a loja",
+  },
+};
+
+export const messages: Record<Locale, Messages> = { en, "pt-BR": ptBR };
+
+/**
+ * Human wait time for the login lockout message, from the API's
+ * `Retry-After` seconds. Rounds up so the screen never promises a
+ * shorter wait than the server enforces.
+ */
+export function formatWaitTime(locale: Locale, retryAfterSeconds: number | undefined): string {
+  const seconds = Math.max(1, Math.ceil(retryAfterSeconds ?? 60));
+  if (seconds < 60) {
+    return locale === "pt-BR"
+      ? `${seconds} ${seconds === 1 ? "segundo" : "segundos"}`
+      : `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+  }
+  const minutes = Math.ceil(seconds / 60);
+  return locale === "pt-BR"
+    ? `${minutes} ${minutes === 1 ? "minuto" : "minutos"}`
+    : `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+}

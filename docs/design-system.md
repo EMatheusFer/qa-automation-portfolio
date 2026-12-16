@@ -1,6 +1,6 @@
 # Design System and Storybook
 
-Status: approved by Matheus on 2026-12-15 (monochrome grayscale, dark mode from day one). Implemented locally, pending Code Review and merge.
+Status: approved by Matheus on 2026-12-15 (monochrome grayscale, dark mode from day one). Living document: the components listed below are implemented and documented in Storybook.
 
 ## Goal
 
@@ -68,9 +68,9 @@ We deliberately avoid the visual clichés of AI-generated interfaces:
 
 ## Components in Storybook
 
-Available now: BaseButton, BaseInput, BaseBadge, ProductCard and ThemeToggle, plus the Foundations page (colors with hex values, contrast pairs, typography, spacing, radius, shadows and icons).
+Available now: BaseButton, BaseInput (with an inline action slot), PasswordInput (show/hide toggle), BaseCheckbox, FormAlert, BaseBadge, ProductCard, ThemeToggle and AppHeader, plus the auth form components (AuthLayout, LoginForm, RegisterForm, ForgotPasswordForm, ResetPasswordForm) with their error/lockout/submitting states, and the Foundations page (colors with hex values, contrast pairs, typography, spacing, radius, shadows and icons).
 
-Planned as the store grows: Select, Checkbox, Radio, Price, Rating, CartItem, Header, Footer, Breadcrumb, Pagination, Modal, Toast, Skeleton, EmptyState and CheckoutSteps. Each one enters Storybook in the same PR that creates it.
+Planned as the store grows: Select, Radio, Price, Rating, CartItem, Footer, Breadcrumb, Pagination, Modal, Toast, Skeleton, EmptyState and CheckoutSteps. Each one enters Storybook in the same PR that creates it.
 
 Every component story must show: default, hover, focus, active, disabled, loading, error and empty states where they apply, in English and Portuguese, at mobile and desktop widths. The free `@storybook/addon-a11y` adds an axe-core panel for manual accessibility checks on each story; today a violation only shows in that panel and does not fail CI. Automated a11y checks in CI via `@storybook/addon-vitest` are planned with the E2E suites. Pseudo-state stories (hover/focus/active) use `storybook-addon-pseudo-states`.
 

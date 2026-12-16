@@ -27,6 +27,12 @@ a {
   outline-offset: 2px;
 }
 
+/* Page headings receive programmatic focus after SPA navigation; they
+   are not interactive, so no focus ring is drawn around them. */
+h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

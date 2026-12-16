@@ -7,14 +7,15 @@ Portfólio de automação de testes de **Matheus** ([@EMatheusFer](https://githu
 ## Disponível agora
 
 - **Design system e Storybook** — identidade monocromática em cinza, temas claro e escuro desde o início, design tokens como fonte única da verdade, regras WCAG 2.2 AA e painel de acessibilidade axe-core para checagem manual em cada story (checagem automatizada de a11y no CI está planejada, veja abaixo). As regras estão em [docs/design-system.md](docs/design-system.md).
-- **Vitrine da loja (Vue 3 + TypeScript)** — grade de produtos bilíngue EN/PT-BR, busca sem acentos nos dois idiomas, alternância de tema e `data-testid` estáveis e únicos (por exemplo `add-to-cart-prod_headphones`). Consome a API quando disponível e usa um catálogo de demonstração documentado, espelho do seed da API, como fallback.
+- **Loja (Vue 3 + TypeScript + Vue Router)** — grade de produtos bilíngue EN/PT-BR, busca sem acentos nos dois idiomas, alternância de tema e `data-testid` estáveis e únicos (por exemplo `add-to-cart-prod_headphones`). O catálogo consome a API quando disponível e usa um catálogo de demonstração documentado, espelho do seed da API, como fallback.
+- **Telas de autenticação** — cadastro, login (com "lembrar de mim"), esqueci/redefinir senha e página protegida "Minha conta", em EN/PT-BR e claro/escuro, falando com a API de auth real pelo cookie de sessão httpOnly (`credentials: "include"`). De propósito **não há fallback demo para auth**: se a API estiver fora, as telas mostram um erro de conexão honesto em vez de simular login. O cabeçalho reflete o `GET /api/auth/me`, o visitante mandado para o login volta para a página que pediu por um parâmetro `redirect` protegido contra open redirect, e-mail duplicado erra no campo de e-mail, erro de login continua genérico e a mensagem de bloqueio usa o `Retry-After` da API. Erros de formulário ficam junto ao campo, em texto (nunca só cor), o foco vai para o primeiro erro e cada componente e estado novo entra no Storybook no mesmo PR.
 - **API de catálogo (Node.js + TypeScript + Fastify)** — lista e detalhe de produtos com busca, filtro por categoria, ordenação e paginação, além de endpoints de teste seed/reset/purge para automação. Workers paralelos são isolados pelo header `x-test-run-id`: o purge de um worker nunca vaza para o catálogo do outro.
 - **API de autenticação** — cadastro (conta ativa na hora, já entra logado), login/logout, "quem sou eu", bloqueio por tentativas e redefinição de senha, com cookie de sessão httpOnly e hash de senha scrypt (recursos nativos do Node, sem biblioteca nova). Usuários, sessões e tokens de recuperação são isolados por namespace `x-test-run-id` como o catálogo, com endpoints de teste para seed de usuário e purge por ID. O estado é em memória e o token de recuperação ainda não é entregue por e-mail — veja as limitações no contrato abaixo.
-- **CI com GitHub Actions** — lint, checagem de formatação, typecheck, testes da API, builds dos apps e build do Storybook em todo pull request e em pushes para a `main`.
+- **CI com GitHub Actions** — lint, checagem de formatação, typecheck, testes unitários da API e da loja, builds dos apps e build do Storybook em todo pull request e em pushes para a `main`.
 
 ## Planejado
 
-- Fluxos completos de e-commerce: telas de autenticação, carrinho, checkout com validação de formulário, pedidos e área administrativa.
+- Fluxos restantes de e-commerce: página de produto, carrinho (incluindo fundir o carrinho de visitante ao da conta no login), checkout com validação de formulário, pedidos e área administrativa.
 - Entrega por e-mail do token de recuperação de senha e persistência de usuários e sessões em banco de dados (hoje o estado é em memória e o token só pode ser obtido pela API de teste — veja as limitações abaixo).
 - **Suíte Cypress (JavaScript)** e **suíte Playwright (TypeScript)** cobrindo os mesmos cenários, UI e API, para comparar as abordagens lado a lado: captura de endpoints, seed/purge via requisições, simulação de rede, paralelismo com isolamento de dados e artefatos de falha (screenshots, vídeos, traces).
 - Testes automatizados de acessibilidade do Storybook com `@storybook/addon-vitest`, para violações do axe-core quebrarem o CI em vez de só aparecerem no painel manual de a11y.
@@ -39,7 +40,7 @@ Todo o projeto usa apenas ferramentas e serviços gratuitos:
 qa-automation-portfolio/
 ├── apps/
 │   ├── api/               # API de catálogo + autenticação Node/TypeScript com endpoints de teste
-│   └── storefront/        # loja Vue 3 + design system no Storybook
+│   └── storefront/        # loja Vue 3 (catálogo + telas de auth) + Storybook
 ├── docs/                  # regras do design system e decisões
 └── .github/workflows/     # pipeline de CI
 # Planejado: tests/cypress (JS) e tests/playwright (TS)
@@ -53,9 +54,10 @@ qa-automation-portfolio/
 - [x] API de catálogo com seed/reset/purge isolados por namespace para workers paralelos
 - [x] API de autenticação: sessões, bloqueio, fluxo de token de recuperação de senha, usuários de teste por namespace (estado em memória; entrega por e-mail e banco de dados ainda planejados)
 - [x] Vitrine da loja consumindo a API (fallback de demonstração documentado)
+- [x] Telas de autenticação: cadastro, login, recuperação de senha, página de conta protegida e cabeçalho ciente da sessão (sem fallback demo para auth)
 - [x] CI: lint, formatação, typecheck, testes, builds e build do Storybook
 - [ ] Entrega por e-mail na recuperação de senha e estado de autenticação em banco de dados
-- [ ] Fluxos completos da loja (login, carrinho, checkout, pedidos, admin)
+- [ ] Fluxos restantes da loja (página de produto, carrinho, checkout, pedidos, admin)
 - [ ] Suíte Cypress (JS) com page objects e testes de API
 - [ ] Suíte Playwright (TS) com fixtures e testes de API
 - [ ] CI rodando as duas suítes E2E com artefatos de falha
@@ -78,6 +80,14 @@ npm test
 npm run build
 npm run build-storybook
 ```
+
+### Configuração da loja
+
+| Variável            | Padrão                  | Para quê                                                        |
+| ------------------- | ----------------------- | --------------------------------------------------------------- |
+| `VITE_API_BASE_URL` | `http://127.0.0.1:3333` | URL base da API gravada no build (catálogo e auth compartilham) |
+
+Rotas: `/` (catálogo), `/register`, `/login`, `/forgot-password`, `/reset-password?token=...` e a protegida `/account`. O roteador usa history mode, então qualquer hospedagem estática precisa servir o `index.html` como fallback para caminhos desconhecidos (os servidores dev/preview do Vite já fazem isso).
 
 ### Configuração da API
 
@@ -112,7 +122,7 @@ Endpoints só de teste (API de teste ligada, nunca em produção): `POST /api/te
 
 Limitações conhecidas desta fatia:
 
-- **Ainda sem entrega por e-mail.** `POST /api/auth/password/forgot` cria um token de recuperação, mas fora da API de teste o token não é entregue em lugar nenhum, então hoje a recuperação de senha só pode ser concluída pela API de teste. A resposta genérica do endpoint diz deliberadamente que um token "foi criado" ("has been created"), em vez de afirmar que um link foi enviado, e continua idêntica para e-mails com e sem cadastro, para não permitir descobrir quais e-mails têm conta. A entrega por e-mail está planejada.
+- **Ainda sem entrega por e-mail.** `POST /api/auth/password/forgot` cria um token de recuperação, mas fora da API de teste o token não é entregue em lugar nenhum. Por isso a tela de "esqueci minha senha" diz honestamente que um token "foi criado", nunca que um e-mail foi enviado, e de forma idêntica para e-mails com e sem cadastro; localmente, o token é obtido pela API de teste e aberto como `/reset-password?token=...` para concluir a recuperação na tela de redefinição. A entrega por e-mail está planejada.
 - **Estado em memória.** Usuários, sessões, tokens de recuperação e contadores de login (assim como o catálogo) vivem na memória do processo e somem quando a API reinicia. A persistência em banco de dados está planejada.
 - **Requisito de deploy.** Qualquer deploy real precisa definir `NODE_ENV=production`: tanto a API de teste forçada desligada quanto o atributo `Secure` do cookie de sessão dependem disso.
 
