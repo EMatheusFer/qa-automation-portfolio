@@ -2,6 +2,16 @@ import cors from "@fastify/cors";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
+  AuthNamespaces,
+  REMEMBER_ME_TTL_MS,
+  SESSION_TTL_MS,
+  parseSessionCookie,
+  serializeClearedSessionCookie,
+  serializeSessionCookie,
+  type AuthStore,
+  type CreateUserResult,
+} from "./auth.js";
+import {
   CatalogNamespaces,
   DEFAULT_TEST_RUN_ID,
   type CatalogStore,
@@ -12,6 +22,14 @@ export interface BuildAppOptions {
   enableTestApi?: boolean;
   logger?: boolean;
   corsOrigins?: string[];
+  /**
+   * Injectable clock (milliseconds since epoch). Tests advance it to cover
+   * session/token expiry and login lockout without sleeping; production
+   * leaves it unset and gets the real clock.
+   */
+  now?: () => number;
+  /** Force the Secure cookie attribute; defaults to on in production. */
+  secureCookies?: boolean;
 }
 
 /**
@@ -35,6 +53,38 @@ const seedBodySchema = z.object({
   scenario: z.enum(["default", "out-of-stock", "empty"]).default("default"),
 });
 
+// Auth bodies are strict: unknown fields are a client bug, not silently dropped.
+// Passwords are capped at 128 chars so a giant input cannot make scrypt a DoS.
+// The minimum is 8 with no symbol/uppercase rules, per the approved product rule.
+const nameSchema = z.string().trim().min(1).max(100);
+const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email());
+const newPasswordSchema = z.string().min(8).max(128);
+
+const registerBodySchema = z.strictObject({
+  name: nameSchema,
+  email: emailSchema,
+  password: newPasswordSchema,
+});
+
+// Login accepts any non-empty password: a short guess is a wrong credential
+// (generic 401), not a validation error that hints at the password policy.
+const loginBodySchema = z.strictObject({
+  email: emailSchema,
+  password: z.string().min(1).max(128),
+  rememberMe: z.boolean().default(false),
+});
+
+const forgotPasswordBodySchema = z.strictObject({ email: emailSchema });
+
+const resetPasswordBodySchema = z.strictObject({
+  token: z.string().min(1).max(200),
+  password: newPasswordSchema,
+});
+
+const seedUserBodySchema = registerBodySchema;
+
+const testResetTokenBodySchema = z.strictObject({ email: emailSchema });
+
 const productQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   category: z.enum(["audio", "wearables", "home", "gaming"]).optional(),
@@ -45,6 +95,26 @@ const productQuerySchema = z.object({
 
 function errorBody(code: string, message: string) {
   return { error: { code, message } };
+}
+
+/**
+ * Validation failure in the standard error shape. The message names the first
+ * offending field so a form can highlight it, but never echoes the submitted
+ * value — a rejected password must not end up in a response or a log. Field
+ * names are echoed only when identifier-like: an unknown field name is
+ * attacker-controlled text, and reflecting it verbatim would put arbitrary
+ * markup/log content in the error. Anything else gets the generic message.
+ */
+const ECHOABLE_FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+function validationErrorBody(error: z.ZodError) {
+  const issue = error.issues[0];
+  const field = issue?.path[0] ?? (issue?.code === "unrecognized_keys" ? issue.keys[0] : undefined);
+  const message =
+    typeof field === "string" && ECHOABLE_FIELD_NAME.test(field)
+      ? `Invalid or missing value for "${field}".`
+      : "Invalid request body.";
+  return errorBody("VALIDATION_ERROR", message);
 }
 
 /** Accent- and case-insensitive comparison, so "luminaria" finds "Luminária". */
@@ -77,7 +147,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const app = Fastify({ logger: options.logger ?? false });
   const namespaces = new CatalogNamespaces();
   const enableTestApi = resolveTestApi(options);
+  // Plain reset tokens exist only behind the test API (never in production).
+  const authNamespaces = new AuthNamespaces(enableTestApi);
   const corsOrigins = parseCorsOrigins(options);
+  const now = options.now ?? Date.now;
+  const secureCookies = options.secureCookies ?? process.env.NODE_ENV === "production";
 
   await app.register(cors, {
     origin: (origin, callback) => {
@@ -88,35 +162,57 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
       callback(null, false);
     },
+    // The session cookie requires credentialed CORS; the allowlist above is
+    // what keeps that safe — an arbitrary origin is never reflected.
+    credentials: true,
     methods: ["GET", "POST", "DELETE", "OPTIONS"],
     allowedHeaders: ["content-type", TEST_RUN_ID_HEADER],
     exposedHeaders: [TEST_RUN_ID_HEADER],
   });
 
+  /**
+   * CSRF defense in depth, on top of SameSite=Lax and the CORS allowlist:
+   * a state-changing request that carries an Origin header from outside the
+   * allowlist is refused outright instead of being processed without CORS
+   * headers (which only stops the caller from reading the response, not
+   * the state change itself). Requests without Origin — curl and the
+   * Cypress/Playwright request APIs — are unaffected, as are safe methods
+   * and CORS preflights.
+   */
+  const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+  app.addHook("onRequest", async (request, reply) => {
+    if (!STATE_CHANGING_METHODS.has(request.method)) return;
+    const origin = request.headers.origin;
+    if (origin === undefined) return;
+    if (typeof origin !== "string" || !corsOrigins.includes(origin)) {
+      return reply.code(403).send(errorBody("FORBIDDEN_ORIGIN", "Origin not allowed."));
+    }
+  });
+
   if (enableTestApi) {
     app.log.warn(
-      "Test API enabled: /api/test/reset, /api/test/seed and /api/test/purge are exposed. " +
-        "Never enable this outside local/CI test runs.",
+      "Test API enabled: /api/test/* endpoints (seed/reset/purge, user seed/purge, " +
+        "password reset token) are exposed. Never enable this outside local/CI test runs.",
     );
   }
 
   /**
-   * Resolves the isolated catalog for the request's test-run namespace.
-   * Sends a 400 and returns undefined when the header value is invalid.
+   * Resolves the request's test-run namespace id, shared by the catalog and
+   * auth stores. Sends a 400 and returns undefined when the header is invalid.
    *
    * Namespaces are a test-only feature: with the test API disabled (always
    * the case in production) the header is ignored entirely — public routes
-   * always serve the default catalog, never create a namespace, never error
+   * always use the default namespace, never create a namespace, never error
    * on a malformed value and never echo the received value back.
    */
-  function catalogFor(request: FastifyRequest, reply: FastifyReply): CatalogStore | undefined {
+  function namespaceFor(request: FastifyRequest, reply: FastifyReply): string | undefined {
     if (!enableTestApi) {
-      return namespaces.get(DEFAULT_TEST_RUN_ID);
+      return DEFAULT_TEST_RUN_ID;
     }
     const header = request.headers[TEST_RUN_ID_HEADER];
     if (header === undefined) {
       reply.header(TEST_RUN_ID_HEADER, DEFAULT_TEST_RUN_ID);
-      return namespaces.get(DEFAULT_TEST_RUN_ID);
+      return DEFAULT_TEST_RUN_ID;
     }
     const parsed = testRunIdSchema.safeParse(header);
     if (!parsed.success) {
@@ -132,7 +228,51 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return undefined;
     }
     reply.header(TEST_RUN_ID_HEADER, parsed.data);
-    return namespaces.get(parsed.data);
+    return parsed.data;
+  }
+
+  function catalogFor(request: FastifyRequest, reply: FastifyReply): CatalogStore | undefined {
+    const namespace = namespaceFor(request, reply);
+    return namespace === undefined ? undefined : namespaces.get(namespace);
+  }
+
+  function authFor(request: FastifyRequest, reply: FastifyReply): AuthStore | undefined {
+    const namespace = namespaceFor(request, reply);
+    return namespace === undefined ? undefined : authNamespaces.get(namespace);
+  }
+
+  /**
+   * Sets the session cookie. Without rememberMe it is a browser-session
+   * cookie (no Max-Age) backed by a 7-day server session; with rememberMe it
+   * persists for 30 days, matching the server-side expiry. See auth.ts.
+   */
+  function setSessionCookie(reply: FastifyReply, token: string, rememberMe: boolean): void {
+    reply.header(
+      "set-cookie",
+      serializeSessionCookie(token, {
+        maxAgeSeconds: rememberMe ? REMEMBER_ME_TTL_MS / 1000 : undefined,
+        secure: secureCookies,
+      }),
+    );
+  }
+
+  /**
+   * Shared failure answer for register and test user seed: 409 for a taken
+   * email, and a retryable 503 when a namespace reset interrupted the
+   * registration mid-hash (the account was not created; see auth.ts).
+   */
+  function sendCreateUserFailure(
+    reply: FastifyReply,
+    result: Exclude<CreateUserResult, { status: "created" }>,
+  ): FastifyReply {
+    if (result.status === "duplicate") {
+      return reply
+        .code(409)
+        .send(errorBody("EMAIL_ALREADY_REGISTERED", "An account with this email already exists."));
+    }
+    return reply
+      .code(503)
+      .send(errorBody("REGISTRATION_ABORTED", "Registration was interrupted. Please try again."));
   }
 
   app.get("/health", async () => ({
@@ -196,16 +336,139 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { data: product };
   });
 
+  // --- Authentication -------------------------------------------------------
+  // Accounts are active immediately (no email confirmation) and registration
+  // also signs the user in. Passwords/hashes never appear in any response.
+
+  app.post("/api/auth/register", async (request, reply) => {
+    const auth = authFor(request, reply);
+    if (!auth) return reply;
+
+    const parsed = registerBodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send(validationErrorBody(parsed.error));
+    }
+    const { name, email, password } = parsed.data;
+    const result = await auth.createUser(name, email, password, now());
+    if (result.status !== "created") {
+      return sendCreateUserFailure(reply, result);
+    }
+    const sessionToken = auth.createSession(result.user.id, SESSION_TTL_MS, now());
+    if (sessionToken === undefined) {
+      return sendCreateUserFailure(reply, { status: "aborted" });
+    }
+    setSessionCookie(reply, sessionToken, false);
+    return reply.code(201).send({ data: { user: result.user } });
+  });
+
+  app.post("/api/auth/login", async (request, reply) => {
+    const auth = authFor(request, reply);
+    if (!auth) return reply;
+
+    const parsed = loginBodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send(validationErrorBody(parsed.error));
+    }
+    const { email, password, rememberMe } = parsed.data;
+    const result = await auth.login(email, password, rememberMe, now());
+    if (result.status === "locked") {
+      return reply
+        .code(429)
+        .header("retry-after", String(result.retryAfterSeconds))
+        .send(
+          errorBody(
+            "TOO_MANY_ATTEMPTS",
+            "Too many failed login attempts. Please wait before trying again.",
+          ),
+        );
+    }
+    if (result.status === "invalid") {
+      // One generic message for wrong password and unknown email alike.
+      return reply.code(401).send(errorBody("INVALID_CREDENTIALS", "Invalid email or password."));
+    }
+    setSessionCookie(reply, result.sessionToken, rememberMe);
+    return { data: { user: result.user } };
+  });
+
+  // Logout is 204: it invalidates the server session and clears the cookie.
+  // It succeeds even without a session, so clients can call it unconditionally.
+  app.post("/api/auth/logout", async (request, reply) => {
+    const auth = authFor(request, reply);
+    if (!auth) return reply;
+
+    auth.logout(parseSessionCookie(request.headers.cookie));
+    reply.header("set-cookie", serializeClearedSessionCookie(secureCookies));
+    return reply.code(204).send();
+  });
+
+  app.get("/api/auth/me", async (request, reply) => {
+    const auth = authFor(request, reply);
+    if (!auth) return reply;
+
+    const token = parseSessionCookie(request.headers.cookie);
+    const user = token ? auth.userForSession(token, now()) : undefined;
+    if (!user) {
+      // Drop a dead cookie instead of letting the browser keep sending it.
+      if (token) reply.header("set-cookie", serializeClearedSessionCookie(secureCookies));
+      return reply.code(401).send(errorBody("UNAUTHORIZED", "Authentication required."));
+    }
+    return { data: { user } };
+  });
+
+  app.post("/api/auth/password/forgot", async (request, reply) => {
+    const auth = authFor(request, reply);
+    if (!auth) return reply;
+
+    const parsed = forgotPasswordBodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send(validationErrorBody(parsed.error));
+    }
+    auth.requestPasswordReset(parsed.data.email, now());
+    // Always the same answer, whether or not the email is registered, so
+    // the endpoint cannot enumerate accounts. The wording is deliberately
+    // honest about this slice: there is no email delivery yet, so it says a
+    // token was created instead of claiming a link was sent. Until email
+    // delivery lands, the token is only retrievable through the test API;
+    // it is never in this response.
+    return {
+      data: {
+        message: "If an account exists for this email, a password reset token has been created.",
+      },
+    };
+  });
+
+  app.post("/api/auth/password/reset", async (request, reply) => {
+    const auth = authFor(request, reply);
+    if (!auth) return reply;
+
+    const parsed = resetPasswordBodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send(validationErrorBody(parsed.error));
+    }
+    const ok = await auth.resetPassword(parsed.data.token, parsed.data.password, now());
+    if (!ok) {
+      return reply
+        .code(400)
+        .send(errorBody("INVALID_RESET_TOKEN", "Invalid or expired password reset token."));
+    }
+    // No auto-login: every session was invalidated, the user signs in again.
+    return { data: { message: "Password has been reset." } };
+  });
+
   if (enableTestApi) {
     app.post("/api/test/reset", async (request, reply) => {
-      const catalog = catalogFor(request, reply);
-      if (!catalog) return reply;
+      const namespace = namespaceFor(request, reply);
+      if (namespace === undefined) return reply;
 
       const parsed = seedBodySchema.safeParse(request.body ?? {});
       if (!parsed.success) {
         return reply.code(400).send(errorBody("INVALID_SEED", "Invalid seed scenario."));
       }
-      const products = catalog.reset(parsed.data.scenario as SeedScenario);
+      const products = namespaces.get(namespace).reset(parsed.data.scenario as SeedScenario);
+      // Reset means a predictable namespace: auth state (users, sessions,
+      // reset tokens, login counters) is cleared along with the catalog.
+      // Catalog seed/purge below deliberately leave auth untouched.
+      authNamespaces.get(namespace).clear();
       return { data: { scenario: parsed.data.scenario, products } };
     });
 
@@ -227,6 +490,55 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
       catalog.purge();
       return reply.code(204).send();
+    });
+
+    // Seed a user without a session, so a test can start from a known account
+    // and still exercise the real login flow. Same validation as register.
+    app.post("/api/test/users", async (request, reply) => {
+      const auth = authFor(request, reply);
+      if (!auth) return reply;
+
+      const parsed = seedUserBodySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send(validationErrorBody(parsed.error));
+      }
+      const { name, email, password } = parsed.data;
+      const result = await auth.createUser(name, email, password, now());
+      if (result.status !== "created") {
+        return sendCreateUserFailure(reply, result);
+      }
+      return reply.code(201).send({ data: { user: result.user } });
+    });
+
+    // Purge by ID: deletes only that user and their sessions/tokens, never a
+    // whole namespace. Idempotent (204 even when already gone) so test
+    // cleanup can run unconditionally.
+    app.delete<{ Params: { id: string } }>("/api/test/users/:id", async (request, reply) => {
+      const auth = authFor(request, reply);
+      if (!auth) return reply;
+
+      auth.purgeUser(request.params.id);
+      return reply.code(204).send();
+    });
+
+    // The reset token. Email delivery does not exist yet, so in this slice
+    // this test-API route is the only way to retrieve it; the route does
+    // not exist when the test API is off or in production.
+    app.post("/api/test/password-reset-token", async (request, reply) => {
+      const auth = authFor(request, reply);
+      if (!auth) return reply;
+
+      const parsed = testResetTokenBodySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send(validationErrorBody(parsed.error));
+      }
+      const entry = auth.testResetToken(parsed.data.email, now());
+      if (!entry) {
+        return reply
+          .code(404)
+          .send(errorBody("RESET_TOKEN_NOT_FOUND", "No password reset token for this email."));
+      }
+      return { data: entry };
     });
   }
 

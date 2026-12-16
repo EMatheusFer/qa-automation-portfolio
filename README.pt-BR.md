@@ -9,11 +9,13 @@ Portfólio de automação de testes de **Matheus** ([@EMatheusFer](https://githu
 - **Design system e Storybook** — identidade monocromática em cinza, temas claro e escuro desde o início, design tokens como fonte única da verdade, regras WCAG 2.2 AA e painel de acessibilidade axe-core para checagem manual em cada story (checagem automatizada de a11y no CI está planejada, veja abaixo). As regras estão em [docs/design-system.md](docs/design-system.md).
 - **Vitrine da loja (Vue 3 + TypeScript)** — grade de produtos bilíngue EN/PT-BR, busca sem acentos nos dois idiomas, alternância de tema e `data-testid` estáveis e únicos (por exemplo `add-to-cart-prod_headphones`). Consome a API quando disponível e usa um catálogo de demonstração documentado, espelho do seed da API, como fallback.
 - **API de catálogo (Node.js + TypeScript + Fastify)** — lista e detalhe de produtos com busca, filtro por categoria, ordenação e paginação, além de endpoints de teste seed/reset/purge para automação. Workers paralelos são isolados pelo header `x-test-run-id`: o purge de um worker nunca vaza para o catálogo do outro.
+- **API de autenticação** — cadastro (conta ativa na hora, já entra logado), login/logout, "quem sou eu", bloqueio por tentativas e redefinição de senha, com cookie de sessão httpOnly e hash de senha scrypt (recursos nativos do Node, sem biblioteca nova). Usuários, sessões e tokens de recuperação são isolados por namespace `x-test-run-id` como o catálogo, com endpoints de teste para seed de usuário e purge por ID. O estado é em memória e o token de recuperação ainda não é entregue por e-mail — veja as limitações no contrato abaixo.
 - **CI com GitHub Actions** — lint, checagem de formatação, typecheck, testes da API, builds dos apps e build do Storybook em todo pull request e em pushes para a `main`.
 
 ## Planejado
 
-- Fluxos completos de e-commerce: autenticação, carrinho, checkout com validação de formulário, pedidos e área administrativa.
+- Fluxos completos de e-commerce: telas de autenticação, carrinho, checkout com validação de formulário, pedidos e área administrativa.
+- Entrega por e-mail do token de recuperação de senha e persistência de usuários e sessões em banco de dados (hoje o estado é em memória e o token só pode ser obtido pela API de teste — veja as limitações abaixo).
 - **Suíte Cypress (JavaScript)** e **suíte Playwright (TypeScript)** cobrindo os mesmos cenários, UI e API, para comparar as abordagens lado a lado: captura de endpoints, seed/purge via requisições, simulação de rede, paralelismo com isolamento de dados e artefatos de falha (screenshots, vídeos, traces).
 - Testes automatizados de acessibilidade do Storybook com `@storybook/addon-vitest`, para violações do axe-core quebrarem o CI em vez de só aparecerem no painel manual de a11y.
 - Demo publicada no GitHub Pages.
@@ -36,7 +38,7 @@ Todo o projeto usa apenas ferramentas e serviços gratuitos:
 ```text
 qa-automation-portfolio/
 ├── apps/
-│   ├── api/               # API de catálogo Node/TypeScript com endpoints de teste
+│   ├── api/               # API de catálogo + autenticação Node/TypeScript com endpoints de teste
 │   └── storefront/        # loja Vue 3 + design system no Storybook
 ├── docs/                  # regras do design system e decisões
 └── .github/workflows/     # pipeline de CI
@@ -49,8 +51,10 @@ qa-automation-portfolio/
 - [x] Criar o repositório público no GitHub
 - [x] Design system e Storybook (monocromático, temas claro e escuro)
 - [x] API de catálogo com seed/reset/purge isolados por namespace para workers paralelos
+- [x] API de autenticação: sessões, bloqueio, fluxo de token de recuperação de senha, usuários de teste por namespace (estado em memória; entrega por e-mail e banco de dados ainda planejados)
 - [x] Vitrine da loja consumindo a API (fallback de demonstração documentado)
 - [x] CI: lint, formatação, typecheck, testes, builds e build do Storybook
+- [ ] Entrega por e-mail na recuperação de senha e estado de autenticação em banco de dados
 - [ ] Fluxos completos da loja (login, carrinho, checkout, pedidos, admin)
 - [ ] Suíte Cypress (JS) com page objects e testes de API
 - [ ] Suíte Playwright (TS) com fixtures e testes de API
@@ -77,14 +81,40 @@ npm run build-storybook
 
 ### Configuração da API
 
-| Variável          | Padrão                           | Para quê                                                                                             |
-| ----------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `PORT`            | `3333`                           | Porta da API (validada, 1-65535)                                                                     |
-| `HOST`            | `127.0.0.1`                      | Endereço de bind; expor a API na rede é uma decisão explícita                                        |
-| `CORS_ORIGINS`    | origens locais da loja/Storybook | Origens de navegador permitidas, separadas por vírgula                                               |
-| `ENABLE_TEST_API` | desligado                        | Liga `/api/test/seed`, `/api/test/reset` e `/api/test/purge`. Nunca ligue em produção (a API recusa) |
+| Variável          | Padrão                           | Para quê                                                                                                                                                                                                                                     |
+| ----------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`            | `3333`                           | Porta da API (validada, 1-65535)                                                                                                                                                                                                             |
+| `HOST`            | `127.0.0.1`                      | Endereço de bind; expor a API na rede é uma decisão explícita                                                                                                                                                                                |
+| `CORS_ORIGINS`    | origens locais da loja/Storybook | Origens de navegador permitidas, separadas por vírgula                                                                                                                                                                                       |
+| `ENABLE_TEST_API` | desligado                        | Liga os endpoints `/api/test/*` listados abaixo. Nunca ligue em produção (a API recusa)                                                                                                                                                      |
+| `NODE_ENV`        | não definido                     | **Precisa ser `production` em qualquer deploy real**: é o que força a API de teste desligada e liga o atributo `Secure` do cookie de sessão. Sem isso, `ENABLE_TEST_API` poderia expor os endpoints de teste e o cookie ficaria sem `Secure` |
 
-Workers de teste isolam os dados com o header `x-test-run-id` (1-64 caracteres: letras, dígitos, `-`, `_`). Sem o header, as requisições usam o namespace `default`.
+Workers de teste isolam os dados com o header `x-test-run-id` (1-64 caracteres: letras, dígitos, `-`, `_`). Sem o header, as requisições usam o namespace `default`. Com a API de teste desligada (sempre em produção), o header é ignorado por completo e nunca devolvido na resposta.
+
+### API de autenticação
+
+Respostas de sucesso usam `{ data: ... }`; erros usam `{ error: { code, message } }`. A sessão é um token opaco no cookie `qa_portfolio_session` (`HttpOnly`, `SameSite=Lax`, `Path=/`, mais `Secure` em produção); no servidor fica guardado só o hash dele. Senhas têm hash scrypt (salt por senha) e nunca aparecem nas respostas.
+
+| Endpoint                         | Corpo / observações                                                                                                                  | Sucesso                                                                                                                                       |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/auth/register`        | `{ name, email, password }` — senha com no mínimo 8 caracteres, sem exigir símbolo; conta ativa na hora e a resposta já entra logado | `201 { data: { user } }` + cookie de sessão; `409` se o e-mail (sem espaços, em minúsculas) já existe; `400` em validação                     |
+| `POST /api/auth/login`           | `{ email, password, rememberMe? }`                                                                                                   | `200 { data: { user } }` + cookie de sessão; `401` genérico para senha errada ou e-mail inexistente; `429` + `Retry-After` durante o bloqueio |
+| `POST /api/auth/logout`          | Invalida a sessão no servidor e limpa o cookie (mesmo sem sessão)                                                                    | `204`                                                                                                                                         |
+| `GET /api/auth/me`               | Usuário da sessão atual                                                                                                              | `200 { data: { user } }`, ou `401`                                                                                                            |
+| `POST /api/auth/password/forgot` | `{ email }` — sempre a mesma resposta genérica, exista ou não o cadastro                                                             | `200 { data: { message } }`                                                                                                                   |
+| `POST /api/auth/password/reset`  | `{ token, password }` — token de uso único, válido por 1 hora, guardado como hash; a troca invalida todas as sessões existentes      | `200`; `400` para token inválido/expirado/reutilizado                                                                                         |
+
+Duração da sessão: sem `rememberMe` (e no cadastro), o cookie é de sessão do navegador (sem `Max-Age`, some ao fechar o navegador) com sessão no servidor expirando em no máximo 7 dias; `rememberMe: true` gera cookie persistente de 30 dias, igual à sessão no servidor.
+
+Bloqueio de login: 5 falhas consecutivas bloqueiam novas tentativas por 15 minutos (`429`, mesmo com a senha correta); login correto antes do limite zera o contador. E-mails inexistentes bloqueiam do mesmo jeito, então o bloqueio não serve para descobrir quais e-mails têm cadastro. Tentativas ainda em verificação contam para o limite, então uma rajada paralela de senhas erradas recebe no máximo cinco respostas `401` e `429` com `Retry-After` no excedente, em vez de furar o bloqueio.
+
+Endpoints só de teste (API de teste ligada, nunca em produção): `POST /api/test/seed`, `POST /api/test/reset` (também limpa usuários/sessões/tokens do namespace), `DELETE /api/test/purge` (só o catálogo), `POST /api/test/users` (seed de usuário sem sessão, `201`), `DELETE /api/test/users/:id` (purge só daquele usuário e suas sessões/tokens, `204` idempotente) e `POST /api/test/password-reset-token` com `{ email }`, que devolve o token de recuperação (`404` quando não há). Esse token só é exposto por esse endpoint.
+
+Limitações conhecidas desta fatia:
+
+- **Ainda sem entrega por e-mail.** `POST /api/auth/password/forgot` cria um token de recuperação, mas fora da API de teste o token não é entregue em lugar nenhum, então hoje a recuperação de senha só pode ser concluída pela API de teste. A resposta genérica do endpoint diz deliberadamente que um token "foi criado" ("has been created"), em vez de afirmar que um link foi enviado, e continua idêntica para e-mails com e sem cadastro, para não permitir descobrir quais e-mails têm conta. A entrega por e-mail está planejada.
+- **Estado em memória.** Usuários, sessões, tokens de recuperação e contadores de login (assim como o catálogo) vivem na memória do processo e somem quando a API reinicia. A persistência em banco de dados está planejada.
+- **Requisito de deploy.** Qualquer deploy real precisa definir `NODE_ENV=production`: tanto a API de teste forçada desligada quanto o atributo `Secure` do cookie de sessão dependem disso.
 
 ## Licença
 

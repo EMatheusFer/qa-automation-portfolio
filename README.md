@@ -9,11 +9,13 @@ End-to-end test automation portfolio by **Matheus** ([@EMatheusFer](https://gith
 - **Design system and Storybook** — monochrome grayscale identity, light and dark themes from day one, design tokens as the single source of truth, WCAG 2.2 AA rules, and an axe-core accessibility panel for manual checks on each story (automated a11y checks in CI are planned, see below). Rules live in [docs/design-system.md](docs/design-system.md).
 - **Storefront showcase (Vue 3 + TypeScript)** — bilingual EN/PT-BR product grid with accent-insensitive search in both languages, theme toggle, and stable, unique `data-testid` selectors (for example `add-to-cart-prod_headphones`). It consumes the API when available and falls back to a documented demo catalog that mirrors the API seed.
 - **Catalog API (Node.js + TypeScript + Fastify)** — product list/detail with search, category filter, sorting and pagination, plus test-only seed/reset/purge endpoints for automation. Parallel test workers are isolated by the `x-test-run-id` header, so one worker's purge never leaks into another worker's catalog.
+- **Authentication API** — registration (active immediately, signed in on sign-up), login/logout, "who am I", login lockout and password reset, with an httpOnly session cookie and scrypt password hashing (Node built-ins, no extra dependency). Users, sessions and reset tokens are isolated per `x-test-run-id` namespace like the catalog, with test-only user seed/purge-by-id endpoints. State is in-memory and reset tokens have no email delivery yet — see the limitations under the contract below.
 - **CI with GitHub Actions** — lint, formatting check, typecheck, API tests, app builds and the Storybook build on every pull request and on pushes to `main`.
 
 ## Planned
 
-- Full e-commerce flows: authentication, cart, checkout with form validation, orders, and an admin area.
+- Full e-commerce flows: authentication screens, cart, checkout with form validation, orders, and an admin area.
+- Email delivery for password reset tokens, and database persistence for users and sessions (today the state is in-memory and reset tokens are only retrievable through the test API — see limitations below).
 - **Cypress suite (JavaScript)** and **Playwright suite (TypeScript)** covering the same user journeys, UI and API, so the two approaches can be compared side by side: endpoint capture, seed/purge through requests, network simulation, parallelism with data isolation, and failure artifacts (screenshots, videos, traces).
 - Automated Storybook accessibility tests with `@storybook/addon-vitest`, so axe-core violations fail CI instead of only appearing in the manual a11y panel.
 - Live demo deployed to GitHub Pages.
@@ -36,7 +38,7 @@ Every piece of this stack is free:
 ```text
 qa-automation-portfolio/
 ├── apps/
-│   ├── api/               # Node/TypeScript catalog API with test endpoints
+│   ├── api/               # Node/TypeScript catalog + auth API with test endpoints
 │   └── storefront/        # Vue 3 storefront + Storybook design system
 ├── docs/                  # design system rules and decisions
 └── .github/workflows/     # CI pipeline
@@ -49,8 +51,10 @@ qa-automation-portfolio/
 - [x] Create the public GitHub repository
 - [x] Design system and Storybook (monochrome, light and dark themes)
 - [x] Catalog API with namespaced seed/reset/purge for parallel workers
+- [x] Authentication API: sessions, lockout, password reset token flow, namespaced test users (in-memory state; email delivery and database persistence still planned)
 - [x] Storefront showcase consuming the API (demo fallback documented)
 - [x] CI: lint, format check, typecheck, tests, builds, Storybook build
+- [ ] Email delivery for password recovery and database-backed auth state
 - [ ] Full store flows (auth, cart, checkout, orders, admin)
 - [ ] Cypress suite (JS) with page objects and API tests
 - [ ] Playwright suite (TS) with fixtures and API tests
@@ -77,14 +81,40 @@ npm run build-storybook
 
 ### API configuration
 
-| Variable          | Default                            | Purpose                                                                                                               |
-| ----------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `PORT`            | `3333`                             | API port (validated, 1-65535)                                                                                         |
-| `HOST`            | `127.0.0.1`                        | Bind address; exposing the API on the network is an explicit opt-in                                                   |
-| `CORS_ORIGINS`    | local storefront/Storybook origins | Comma-separated browser origins allowed to call the API                                                               |
-| `ENABLE_TEST_API` | off                                | Enables `/api/test/seed`, `/api/test/reset`, `/api/test/purge`. Never enable in production (the API refuses it there) |
+| Variable          | Default                            | Purpose                                                                                                                                                                                                                    |
+| ----------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`            | `3333`                             | API port (validated, 1-65535)                                                                                                                                                                                              |
+| `HOST`            | `127.0.0.1`                        | Bind address; exposing the API on the network is an explicit opt-in                                                                                                                                                        |
+| `CORS_ORIGINS`    | local storefront/Storybook origins | Comma-separated browser origins allowed to call the API                                                                                                                                                                    |
+| `ENABLE_TEST_API` | off                                | Enables the `/api/test/*` endpoints listed below. Never enable in production (the API refuses it there)                                                                                                                    |
+| `NODE_ENV`        | unset                              | **Must be `production` in any real deployment**: it force-disables the test API and turns on the `Secure` session cookie. Without it, `ENABLE_TEST_API` could expose the test endpoints and the cookie would lack `Secure` |
 
-Test workers isolate their data with the `x-test-run-id` header (1-64 chars: letters, digits, `-`, `_`). Without the header, requests use the `default` namespace.
+Test workers isolate their data with the `x-test-run-id` header (1-64 chars: letters, digits, `-`, `_`). Without the header, requests use the `default` namespace. With the test API off (always in production) the header is ignored entirely and never echoed back.
+
+### Authentication API
+
+Success responses use `{ data: ... }`; errors use `{ error: { code, message } }`. The session is an opaque token in the `qa_portfolio_session` cookie (`HttpOnly`, `SameSite=Lax`, `Path=/`, plus `Secure` in production); only its hash is stored server-side. Passwords are hashed with scrypt (per-password salt) and never appear in responses.
+
+| Endpoint                         | Body / notes                                                                                                                                   | Success                                                                                                                          |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/auth/register`        | `{ name, email, password }` — password min. 8 chars, no symbol rules; account is active immediately and the response already signs the user in | `201 { data: { user } }` + session cookie; `409` if the email (trimmed/lowercased) is taken; `400` on validation                 |
+| `POST /api/auth/login`           | `{ email, password, rememberMe? }`                                                                                                             | `200 { data: { user } }` + session cookie; generic `401` for wrong password or unknown email; `429` + `Retry-After` while locked |
+| `POST /api/auth/logout`          | Invalidates the server session and clears the cookie (also without a session)                                                                  | `204`                                                                                                                            |
+| `GET /api/auth/me`               | User of the current session                                                                                                                    | `200 { data: { user } }`, or `401`                                                                                               |
+| `POST /api/auth/password/forgot` | `{ email }` — always the same generic answer, registered or not                                                                                | `200 { data: { message } }`                                                                                                      |
+| `POST /api/auth/password/reset`  | `{ token, password }` — token is single-use, valid 1 hour, stored hashed; a reset invalidates all existing sessions                            | `200`; `400` for invalid/expired/reused token                                                                                    |
+
+Session lifetime: without `rememberMe` (and on registration) the cookie is a browser-session cookie (no `Max-Age`, dropped when the browser closes) backed by a server session that expires after 7 days at most; `rememberMe: true` makes a persistent 30-day cookie matching a 30-day server session.
+
+Login lockout: 5 consecutive failures lock further attempts for 15 minutes (`429`, even with the correct password); a successful login before the limit resets the counter. Unknown emails lock identically, so the lockout cannot be used to enumerate registered emails. Attempts still being verified count toward the limit, so a parallel burst of wrong passwords gets at most five `401` answers and `429` with `Retry-After` for the excess instead of bypassing the lock.
+
+Test-only endpoints (test API enabled, never in production): `POST /api/test/seed`, `POST /api/test/reset` (also clears the namespace's users/sessions/tokens), `DELETE /api/test/purge` (catalog only), `POST /api/test/users` (seed a user without a session, `201`), `DELETE /api/test/users/:id` (purge exactly that user and their sessions/tokens, idempotent `204`), and `POST /api/test/password-reset-token` with `{ email }` returning the reset token (`404` when none). That token is only ever exposed through this endpoint.
+
+Known limitations of this slice:
+
+- **No email delivery yet.** `POST /api/auth/password/forgot` creates a reset token, but outside the test API the token is not delivered anywhere, so password recovery can currently only be completed through the test API. The endpoint's generic response deliberately says a token "has been created" instead of claiming a link was sent, while staying identical for registered and unregistered emails so it cannot enumerate accounts. Email delivery is planned.
+- **In-memory state.** Users, sessions, reset tokens and login counters (like the catalog) live in process memory and disappear when the API restarts. Database persistence is planned.
+- **Deployment requirement.** Any real deployment must set `NODE_ENV=production`: the test API being force-disabled and the session cookie's `Secure` attribute both depend on it.
 
 ## License
 
