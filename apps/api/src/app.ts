@@ -29,6 +29,7 @@ import {
   type CartStore,
   type ResolvedCart,
 } from "./cart.js";
+import { computeOrderTotals, OrderNamespaces, toPublicOrder } from "./orders.js";
 
 export interface BuildAppOptions {
   enableTestApi?: boolean;
@@ -105,6 +106,31 @@ const addCartItemBodySchema = z.strictObject({
   productId: z.string().trim().min(1).max(100),
   quantity: z.number().int().min(1).max(MAX_CART_QUANTITY).default(1),
 });
+// Checkout: simulated card payment. The full card number never reaches
+// the API — the storefront validates it locally (Luhn/expiry) and sends
+// only last-4 + expiry, so there is no PAN to store, log or leak.
+const checkoutBodySchema = z.strictObject({
+  shippingAddress: z.strictObject({
+    fullName: nameSchema,
+    email: emailSchema,
+    addressLine: z.string().trim().min(1).max(200),
+    city: z.string().trim().min(1).max(100),
+    state: z.string().trim().min(1).max(100),
+    postalCode: z.string().trim().min(3).max(20),
+    country: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{2}$/),
+  }),
+  payment: z.strictObject({
+    method: z.literal("card"),
+    last4: z.string().regex(/^\d{4}$/),
+    expiryMonth: z.number().int().min(1).max(12),
+    expiryYear: z.number().int().min(2000).max(2100),
+  }),
+});
+
 const mergeCartBodySchema = z.strictObject({
   items: z
     .array(
@@ -230,6 +256,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   // Plain reset tokens exist only behind the test API (never in production).
   const authNamespaces = new AuthNamespaces(enableTestApi);
   const cartNamespaces = new CartNamespaces();
+  const orderNamespaces = new OrderNamespaces();
   const corsOrigins = parseCorsOrigins(options);
   const now = options.now ?? Date.now;
   const secureCookies = options.secureCookies ?? process.env.NODE_ENV === "production";
@@ -247,7 +274,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     // what keeps that safe — an arbitrary origin is never reflected.
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["content-type", TEST_RUN_ID_HEADER],
+    allowedHeaders: ["content-type", TEST_RUN_ID_HEADER, "idempotency-key"],
     // Retry-After must be exposed or the browser hides the login-lockout
     // wait time from cross-origin fetch, and the login screen cannot tell
     // the user how long to wait.
@@ -338,6 +365,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       catalog: namespaces.get(namespace),
       auth: authNamespaces.get(namespace),
       cart: cartNamespaces.get(namespace),
+      orders: orderNamespaces.get(namespace),
     };
   }
 
@@ -646,6 +674,109 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { data: { cart: resolvedCartFor(stores.catalog, stores.cart, user.id) } };
   });
 
+  // --- Checkout / orders --------------------------------------------------
+  // Identification is mandatory: checkout and orders require the session.
+  // Payment is simulated (no gateway, no cost, no full card number).
+
+  app.post("/api/orders", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    const user = requireUser(request, reply, stores.auth);
+    if (!user) return reply;
+
+    // Safe retries: a repeated Idempotency-Key returns the original
+    // order instead of charging stock twice for one checkout.
+    const idempotencyKey = request.headers["idempotency-key"];
+    if (
+      idempotencyKey !== undefined &&
+      (typeof idempotencyKey !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/.test(idempotencyKey))
+    ) {
+      return reply
+        .code(400)
+        .send(errorBody("INVALID_IDEMPOTENCY_KEY", "Invalid Idempotency-Key header."));
+    }
+    if (idempotencyKey) {
+      const existing = stores.orders.findByIdempotencyKey(user.id, idempotencyKey);
+      if (existing) {
+        return reply.code(200).send({ data: { order: toPublicOrder(existing) } });
+      }
+    }
+
+    const parsed = checkoutBodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send(validationErrorBody(parsed.error));
+    }
+    const { shippingAddress, payment } = parsed.data;
+    const expiryEnd = Date.UTC(payment.expiryYear, payment.expiryMonth, 1);
+    if (expiryEnd <= now()) {
+      return reply
+        .code(400)
+        .send(errorBody("CARD_EXPIRED", "The card expiry date is in the past."));
+    }
+    const cart = resolvedCartFor(stores.catalog, stores.cart, user.id);
+    if (cart.items.length === 0) {
+      return reply.code(409).send(errorBody("EMPTY_CART", "The cart is empty."));
+    }
+    if (cart.unavailableCount > 0) {
+      return reply
+        .code(409)
+        .send(
+          errorBody(
+            "CART_HAS_UNAVAILABLE",
+            "The cart has unavailable items. Remove them or lower the quantity.",
+          ),
+        );
+    }
+    const lines = cart.items.map((item) => ({
+      productId: item.productId,
+      quantity: item.quantity,
+    }));
+    if (!stores.catalog.decrementStock(lines)) {
+      return reply
+        .code(409)
+        .send(errorBody("INSUFFICIENT_STOCK", "Stock changed while checking out."));
+    }
+    const order = stores.orders.create({
+      userId: user.id,
+      items: cart.items.map((item) => ({
+        productId: item.productId,
+        slug: item.slug as string,
+        name: item.name as { en: string; "pt-BR": string },
+        priceCents: item.priceCents as number,
+        quantity: item.quantity,
+        lineTotalCents: item.lineTotalCents,
+      })),
+      totals: computeOrderTotals(cart.subtotalCents),
+      shippingAddress,
+      payment,
+      now: now(),
+      idempotencyKey,
+    });
+    stores.cart.clearFor(user.id);
+    return reply.code(201).send({ data: { order: toPublicOrder(order) } });
+  });
+
+  app.get("/api/orders", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    const user = requireUser(request, reply, stores.auth);
+    if (!user) return reply;
+    return { data: { orders: stores.orders.listFor(user.id).map(toPublicOrder) } };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/orders/:id", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    const user = requireUser(request, reply, stores.auth);
+    if (!user) return reply;
+    const order = stores.orders.getFor(user.id, request.params.id);
+    if (!order) {
+      return reply.code(404).send(errorBody("ORDER_NOT_FOUND", "Order not found."));
+    }
+    return { data: { order: toPublicOrder(order) } };
+  });
+
   if (enableTestApi) {
     app.post("/api/test/reset", async (request, reply) => {
       const namespace = namespaceFor(request, reply);
@@ -661,6 +792,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       // Catalog seed/purge below deliberately leave auth untouched.
       authNamespaces.get(namespace).clear();
       cartNamespaces.get(namespace).clear();
+      orderNamespaces.get(namespace).clear();
       return { data: { scenario: parsed.data.scenario, products } };
     });
 
@@ -695,6 +827,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return reply.code(204).send();
     });
 
+    // Purge by ID: deletes exactly that order from the namespace.
+    // Idempotent, like the product/user purges.
+    app.delete<{ Params: { id: string } }>("/api/test/orders/:id", async (request, reply) => {
+      const stores = storesFor(request, reply);
+      if (!stores) return reply;
+      stores.orders.purgeById(request.params.id);
+      return reply.code(204).send();
+    });
+
     // Seed a user without a session, so a test can start from a known account
     // and still exercise the real login flow. Same validation as register.
     app.post("/api/test/users", async (request, reply) => {
@@ -722,6 +863,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
       stores.auth.purgeUser(request.params.id);
       stores.cart.purgeUser(request.params.id);
+      stores.orders.purgeUser(request.params.id);
       return reply.code(204).send();
     });
 

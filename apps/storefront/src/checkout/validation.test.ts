@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import {
+  firstInvalidField,
+  isValidCardNumber,
+  parseCardExpiry,
+  toCheckoutPayload,
+  validateCheckout,
+  type CheckoutValues,
+} from "./validation";
+
+const NOW = new Date("2026-12-16T12:00:00.000Z");
+
+const VALID: CheckoutValues = {
+  fullName: "Matheus Ferreira",
+  email: "matheus@example.com",
+  addressLine: "Rua das Flores, 123",
+  city: "Teresópolis",
+  state: "RJ",
+  postalCode: "25960-000",
+  country: "BR",
+  cardNumber: "4242 4242 4242 4242",
+  cardExpiry: "12/30",
+  cardCvc: "123",
+};
+
+describe("checkout validation", () => {
+  it("accepts a complete valid checkout", () => {
+    expect(validateCheckout(VALID, NOW)).toEqual({});
+  });
+
+  it("reports every empty field as required, in field order", () => {
+    const empty = Object.fromEntries(
+      Object.keys(VALID).map((key) => [key, ""]),
+    ) as unknown as CheckoutValues;
+    const errors = validateCheckout(empty, NOW);
+    expect(Object.keys(errors)).toHaveLength(10);
+    expect(firstInvalidField(errors)).toBe("fullName");
+  });
+
+  it("validates email and postal code per field", () => {
+    const errors = validateCheckout({ ...VALID, email: "not-an-email", postalCode: "!!" }, NOW);
+    expect(errors.email).toBe("emailInvalid");
+    expect(errors.postalCode).toBe("postalCodeInvalid");
+  });
+
+  it("validates the card number with Luhn", () => {
+    expect(isValidCardNumber("4242 4242 4242 4242")).toBe(true);
+    expect(isValidCardNumber("4242-4242-4242-4242")).toBe(true);
+    expect(isValidCardNumber("4242 4242 4242 4241")).toBe(false);
+    expect(isValidCardNumber("1234")).toBe(false);
+    expect(validateCheckout({ ...VALID, cardNumber: "4242 4242 4242 4241" }, NOW).cardNumber).toBe(
+      "cardNumberInvalid",
+    );
+  });
+
+  it("validates expiry format and rejects expired cards", () => {
+    expect(parseCardExpiry("12/30")).toEqual({ expiryMonth: 12, expiryYear: 2030 });
+    expect(parseCardExpiry("13/30")).toBeUndefined();
+    expect(parseCardExpiry("2030-12")).toBeUndefined();
+    expect(validateCheckout({ ...VALID, cardExpiry: "11/26" }, NOW).cardExpiry).toBe("cardExpired");
+    // Valid through the end of the expiry month.
+    expect(validateCheckout({ ...VALID, cardExpiry: "12/26" }, NOW).cardExpiry).toBeUndefined();
+    expect(validateCheckout({ ...VALID, cardExpiry: "12-30" }, NOW).cardExpiry).toBe(
+      "cardExpiryInvalid",
+    );
+  });
+
+  it("validates the CVC", () => {
+    expect(validateCheckout({ ...VALID, cardCvc: "12" }, NOW).cardCvc).toBe("cardCvcInvalid");
+    expect(validateCheckout({ ...VALID, cardCvc: "1234" }, NOW).cardCvc).toBeUndefined();
+  });
+
+  it("builds a payload with last-4 only — never the full card number", () => {
+    const payload = toCheckoutPayload(VALID);
+    expect(payload.payment).toEqual({
+      method: "card",
+      last4: "4242",
+      expiryMonth: 12,
+      expiryYear: 2030,
+    });
+    expect(JSON.stringify(payload)).not.toContain("4242424242424242");
+    expect(payload.shippingAddress.country).toBe("BR");
+  });
+});

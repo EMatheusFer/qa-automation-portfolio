@@ -1,0 +1,218 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { RouterLink, useRouter } from "vue-router";
+import { useSession } from "../auth/useSession";
+import { orderApi, OrderApiError } from "../checkout/orderApi";
+import { toCheckoutPayload, type CheckoutValues } from "../checkout/validation";
+import BaseButton from "../components/BaseButton.vue";
+import CheckoutForm from "../components/CheckoutForm.vue";
+import EmptyState from "../components/EmptyState.vue";
+import FormAlert from "../components/FormAlert.vue";
+import OrderSummary from "../components/OrderSummary.vue";
+import { useCart } from "../composables/useCart";
+import { useLocale } from "../composables/useLocale";
+
+/**
+ * Checkout (`/checkout`, protected): the router sends visitors to sign
+ * in and back here; the guest cart merges on the way. Unavailable items
+ * block checkout with an explanation instead of being silently dropped
+ * or charged. One idempotency key per checkout attempt makes a retry
+ * after a network failure return the same order, never a duplicate.
+ */
+const router = useRouter();
+const session = useSession();
+const cart = useCart();
+const { locale, copy } = useLocale();
+
+const submitting = ref(false);
+const submitError = ref<"generic" | "cart-changed" | null>(null);
+const idempotencyKey = ref(newIdempotencyKey());
+
+function newIdempotencyKey(): string {
+  const random =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `checkout-${random}`;
+}
+
+const hasUnavailable = computed(() => cart.totals.value.unavailableCount > 0);
+const isEmpty = computed(() => cart.lines.value.length === 0);
+
+onMounted(() => {
+  void cart.refresh();
+});
+
+async function onSubmit(values: CheckoutValues): Promise<void> {
+  submitting.value = true;
+  submitError.value = null;
+  try {
+    const order = await orderApi.create(toCheckoutPayload(values), idempotencyKey.value);
+    await cart.refresh();
+    await router.replace(`/orders/${order.id}`);
+  } catch (error) {
+    if (
+      error instanceof OrderApiError &&
+      ["EMPTY_CART", "CART_HAS_UNAVAILABLE", "INSUFFICIENT_STOCK"].includes(error.code)
+    ) {
+      submitError.value = "cart-changed";
+      idempotencyKey.value = newIdempotencyKey();
+      await cart.refresh();
+    } else {
+      // Keep the same idempotency key: if the order actually landed,
+      // the retry returns it instead of duplicating.
+      submitError.value = "generic";
+    }
+  } finally {
+    submitting.value = false;
+  }
+}
+</script>
+
+<template>
+  <div class="checkout-page">
+    <h1 tabindex="-1" data-testid="checkout-title">{{ copy.checkout.title }}</h1>
+    <p class="checkout-page__subtitle">{{ copy.checkout.subtitle }}</p>
+    <RouterLink class="checkout-page__back" to="/cart" data-testid="checkout-back-to-cart">
+      {{ copy.checkout.backToCart }}
+    </RouterLink>
+
+    <div
+      v-if="session.status.value === 'unavailable'"
+      class="checkout-page__state"
+      data-testid="checkout-unavailable"
+    >
+      <FormAlert variant="danger" :title="copy.account.unavailableTitle">
+        {{ copy.account.unavailable }}
+      </FormAlert>
+      <BaseButton test-id="checkout-session-retry" @click="session.refresh">
+        {{ copy.account.retry }}
+      </BaseButton>
+    </div>
+
+    <div
+      v-else-if="cart.status.value === 'error'"
+      class="checkout-page__state"
+      data-testid="checkout-cart-error"
+    >
+      <FormAlert variant="danger" :title="copy.cart.errorTitle">
+        {{ copy.cart.errorText }}
+      </FormAlert>
+      <BaseButton test-id="checkout-cart-retry" @click="cart.refresh">
+        {{ copy.cart.retry }}
+      </BaseButton>
+    </div>
+
+    <p
+      v-else-if="cart.status.value === 'loading'"
+      data-testid="checkout-loading"
+      aria-live="polite"
+    >
+      {{ copy.checkout.loading }}
+    </p>
+
+    <EmptyState
+      v-else-if="isEmpty"
+      :title="copy.checkout.emptyTitle"
+      :description="copy.checkout.emptyText"
+      :action-label="copy.checkout.browseCatalog"
+      test-id="checkout-empty"
+      action-test-id="checkout-empty-browse"
+      @action="router.push('/catalog')"
+    />
+
+    <div v-else-if="hasUnavailable" class="checkout-page__state" data-testid="checkout-blocked">
+      <FormAlert variant="danger" :title="copy.checkout.unavailableTitle">
+        {{ copy.checkout.unavailableText }}
+      </FormAlert>
+      <BaseButton test-id="checkout-review-cart" @click="router.push('/cart')">
+        {{ copy.checkout.goToCart }}
+      </BaseButton>
+    </div>
+
+    <div v-else class="checkout-page__layout">
+      <div class="checkout-page__form">
+        <FormAlert
+          v-if="submitError"
+          variant="danger"
+          :title="copy.checkout.errorTitle"
+          test-id="checkout-submit-error"
+        >
+          {{
+            submitError === "cart-changed"
+              ? copy.checkout.cartChangedError
+              : copy.checkout.errorText
+          }}
+        </FormAlert>
+        <CheckoutForm
+          :locale="locale"
+          :initial-email="session.user.value?.email ?? ''"
+          :initial-name="session.user.value?.name ?? ''"
+          :submitting="submitting"
+          @submit="onSubmit"
+        />
+      </div>
+      <OrderSummary :lines="cart.lines.value" :locale="locale" />
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.checkout-page {
+  width: min(100%, var(--container-max));
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-4) var(--space-16);
+  display: grid;
+  gap: var(--space-4);
+}
+.checkout-page h1 {
+  margin: 0;
+  font-size: var(--text-4xl);
+  line-height: var(--leading-heading);
+  letter-spacing: -0.02em;
+}
+.checkout-page h1:focus {
+  outline: none;
+}
+.checkout-page__subtitle {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+.checkout-page__back {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-underline-offset: 0.2em;
+}
+.checkout-page__back:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+.checkout-page__state {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+}
+.checkout-page__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+.checkout-page__form {
+  display: grid;
+  gap: var(--space-4);
+}
+@media (max-width: 56rem) {
+  .checkout-page__layout {
+    grid-template-columns: 1fr;
+  }
+  .checkout-page h1 {
+    font-size: var(--text-3xl);
+  }
+}
+</style>

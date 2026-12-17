@@ -5,11 +5,13 @@ import { useSession, type SessionStore } from "./auth/useSession";
 import type { Messages } from "./i18n/messages";
 import AccountView from "./views/AccountView.vue";
 import CartView from "./views/CartView.vue";
+import CheckoutView from "./views/CheckoutView.vue";
 import CatalogView from "./views/CatalogView.vue";
 import ForgotPasswordView from "./views/ForgotPasswordView.vue";
 import HomeView from "./views/HomeView.vue";
 import LoginView from "./views/LoginView.vue";
 import NotFoundView from "./views/NotFoundView.vue";
+import OrderView from "./views/OrderView.vue";
 import ProductView from "./views/ProductView.vue";
 import RegisterView from "./views/RegisterView.vue";
 import ResetPasswordView from "./views/ResetPasswordView.vue";
@@ -67,6 +69,18 @@ export function createStoreRouter(
         name: "product",
         component: ProductView,
         meta: { titleKey: "product" },
+      },
+      {
+        path: "/checkout",
+        name: "checkout",
+        component: CheckoutView,
+        meta: { titleKey: "checkout", requiresAuth: true },
+      },
+      {
+        path: "/orders/:id",
+        name: "order",
+        component: OrderView,
+        meta: { titleKey: "order", requiresAuth: true },
       },
       {
         path: "/login",

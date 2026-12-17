@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { useSession } from "../auth/useSession";
+import { orderApi, type Order } from "../checkout/orderApi";
 import BaseButton from "../components/BaseButton.vue";
 import FormAlert from "../components/FormAlert.vue";
 import { useLocale } from "../composables/useLocale";
@@ -15,6 +16,36 @@ import { useLocale } from "../composables/useLocale";
 const session = useSession();
 const { locale, copy } = useLocale();
 const retrying = ref(false);
+const orders = ref<Order[]>([]);
+const ordersStatus = ref<"loading" | "ready" | "error">("loading");
+
+async function loadOrders(): Promise<void> {
+  if (session.status.value !== "authenticated") return;
+  ordersStatus.value = "loading";
+  try {
+    orders.value = await orderApi.list();
+    ordersStatus.value = "ready";
+  } catch {
+    ordersStatus.value = "error";
+  }
+}
+
+onMounted(loadOrders);
+watch(() => session.status.value, loadOrders);
+
+function orderTotal(order: Order): string {
+  return new Intl.NumberFormat(locale.value, {
+    style: "currency",
+    currency: order.currency,
+  }).format(order.totalCents / 100);
+}
+
+function orderDate(order: Order): string {
+  const date = new Date(order.createdAt);
+  return Number.isNaN(date.getTime())
+    ? order.createdAt
+    : new Intl.DateTimeFormat(locale.value, { dateStyle: "medium" }).format(date);
+}
 
 const memberSince = computed(() => {
   if (!session.user.value) return "";
@@ -84,6 +115,43 @@ async function retry() {
       </RouterLink>
     </section>
 
+    <section
+      v-if="session.status.value === 'authenticated'"
+      class="account__orders"
+      data-testid="account-orders"
+    >
+      <h2>{{ copy.orders.title }}</h2>
+      <p v-if="ordersStatus === 'loading'" data-testid="account-orders-loading" aria-live="polite">
+        {{ copy.orders.loading }}
+      </p>
+      <div v-else-if="ordersStatus === 'error'" class="account__orders-error">
+        <FormAlert variant="danger" test-id="account-orders-error">
+          {{ copy.orders.error }}
+        </FormAlert>
+        <BaseButton variant="secondary" test-id="account-orders-retry" @click="loadOrders">
+          {{ copy.orders.retry }}
+        </BaseButton>
+      </div>
+      <p v-else-if="orders.length === 0" data-testid="account-orders-empty">
+        {{ copy.orders.empty }}
+      </p>
+      <ul v-else class="account__order-list" data-testid="account-order-list">
+        <li v-for="order in orders" :key="order.id">
+          <RouterLink
+            class="account__order"
+            :to="`/orders/${order.id}`"
+            :aria-label="copy.orders.viewOrder(order.id)"
+            :data-testid="`account-order-${order.id}`"
+          >
+            <span class="account__order-id">{{ order.id }}</span>
+            <span>{{ orderDate(order) }}</span>
+            <span>{{ copy.orders.statusConfirmed }}</span>
+            <span class="account__order-total">{{ orderTotal(order) }}</span>
+          </RouterLink>
+        </li>
+      </ul>
+    </section>
+
     <div v-else class="account__unavailable" data-testid="account-anonymous">
       <FormAlert variant="info">{{ copy.login.signInToContinue }}</FormAlert>
       <RouterLink
@@ -99,7 +167,7 @@ async function retry() {
 
 <style scoped>
 .account {
-  width: min(100%, 42rem);
+  width: min(100%, 52rem);
   margin: 0 auto;
   padding: var(--space-8) var(--space-4) var(--space-16);
 }
@@ -139,6 +207,57 @@ async function retry() {
   font-weight: 600;
   color: var(--color-text);
   overflow-wrap: anywhere;
+}
+.account__orders {
+  margin-top: var(--space-8);
+  display: grid;
+  gap: var(--space-4);
+}
+.account__orders h2 {
+  margin: 0;
+  font-size: var(--text-2xl);
+}
+.account__orders-error {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+}
+.account__order-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.account__order {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--touch-target-min);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+.account__order:hover {
+  background: var(--color-surface-elevated);
+}
+.account__order:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+.account__order-id {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.account__order-total {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-weight: 700;
 }
 .account__unavailable {
   display: grid;

@@ -51,9 +51,9 @@ async function onRemove(line: CartLine): Promise<void> {
 function onCheckout(): void {
   if (!isAuthenticated.value) {
     void router.push({ path: "/login", query: { redirect: "/checkout" } });
+    return;
   }
-  // Authenticated checkout lands in the next slice; the button is
-  // disabled with an explanatory note until then.
+  void router.push("/checkout");
 }
 </script>
 
@@ -111,8 +111,8 @@ function onCheckout(): void {
         :unavailable-count="cart.totals.value.unavailableCount"
         :locale="locale"
         :checkout-label="checkoutLabel"
-        :checkout-disabled="isAuthenticated"
-        :note="isAuthenticated ? copy.cart.checkoutNextSlice : undefined"
+        :checkout-disabled="cart.totals.value.unavailableCount > 0"
+        :note="cart.totals.value.unavailableCount > 0 ? copy.checkout.unavailableText : undefined"
         @checkout="onCheckout"
       />
     </div>

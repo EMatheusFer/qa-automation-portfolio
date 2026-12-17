@@ -1,0 +1,153 @@
+/**
+ * Pure checkout validation, field by field, so every error can sit next
+ * to its field in text (WCAG 2.2 AA) and the rules are unit-testable
+ * without mounting the form. The API re-validates everything it
+ * receives; the full card number is validated here (Luhn + expiry) and
+ * never sent — only last-4 and expiry leave the browser.
+ */
+
+export interface CheckoutValues {
+  fullName: string;
+  email: string;
+  addressLine: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+  cardNumber: string;
+  cardExpiry: string;
+  cardCvc: string;
+}
+
+export type CheckoutField = keyof CheckoutValues;
+export type CheckoutErrors = Partial<Record<CheckoutField, string>>;
+
+export const CHECKOUT_FIELDS: CheckoutField[] = [
+  "fullName",
+  "email",
+  "addressLine",
+  "city",
+  "state",
+  "postalCode",
+  "country",
+  "cardNumber",
+  "cardExpiry",
+  "cardCvc",
+];
+
+/** Error keys into messages.checkout.errors, one per failure kind. */
+export type CheckoutErrorKey =
+  | "required"
+  | "emailInvalid"
+  | "postalCodeInvalid"
+  | "cardNumberInvalid"
+  | "cardExpiryInvalid"
+  | "cardExpired"
+  | "cardCvcInvalid";
+
+export type CheckoutErrorKeys = Partial<Record<CheckoutField, CheckoutErrorKey>>;
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Luhn check over the digits of a card number (spaces/dashes ignored). */
+export function isValidCardNumber(value: string): boolean {
+  const digits = value.replace(/[\s-]/g, "");
+  if (!/^\d{13,19}$/.test(digits)) return false;
+  let sum = 0;
+  let double = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let digit = Number(digits[i]);
+    if (double) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+    double = !double;
+  }
+  return sum % 10 === 0;
+}
+
+/** Parses MM/YY (or MM/YYYY); undefined when malformed. */
+export function parseCardExpiry(
+  value: string,
+): { expiryMonth: number; expiryYear: number } | undefined {
+  const match = /^(\d{2})\/(\d{2}|\d{4})$/.exec(value.trim());
+  if (!match) return undefined;
+  const expiryMonth = Number(match[1]);
+  const rawYear = Number(match[2]);
+  const expiryYear = rawYear < 100 ? 2000 + rawYear : rawYear;
+  if (expiryMonth < 1 || expiryMonth > 12) return undefined;
+  return { expiryMonth, expiryYear };
+}
+
+export function isExpired(expiryMonth: number, expiryYear: number, now: Date): boolean {
+  // A card is valid through the end of its expiry month.
+  return Date.UTC(expiryYear, expiryMonth, 1) <= now.getTime();
+}
+
+export function validateCheckout(
+  values: CheckoutValues,
+  now: Date = new Date(),
+): CheckoutErrorKeys {
+  const errors: CheckoutErrorKeys = {};
+  const required = (field: CheckoutField) => {
+    if (!values[field].trim()) errors[field] = "required";
+  };
+  required("fullName");
+  required("addressLine");
+  required("city");
+  required("state");
+  required("country");
+
+  if (!values.email.trim()) errors.email = "required";
+  else if (!EMAIL_PATTERN.test(values.email.trim())) errors.email = "emailInvalid";
+
+  if (!values.postalCode.trim()) errors.postalCode = "required";
+  else if (!/^[A-Za-z0-9][A-Za-z0-9 -]{2,19}$/.test(values.postalCode.trim())) {
+    errors.postalCode = "postalCodeInvalid";
+  }
+
+  if (!values.cardNumber.trim()) errors.cardNumber = "required";
+  else if (!isValidCardNumber(values.cardNumber)) errors.cardNumber = "cardNumberInvalid";
+
+  if (!values.cardExpiry.trim()) errors.cardExpiry = "required";
+  else {
+    const expiry = parseCardExpiry(values.cardExpiry);
+    if (!expiry) errors.cardExpiry = "cardExpiryInvalid";
+    else if (isExpired(expiry.expiryMonth, expiry.expiryYear, now)) {
+      errors.cardExpiry = "cardExpired";
+    }
+  }
+
+  if (!values.cardCvc.trim()) errors.cardCvc = "required";
+  else if (!/^\d{3,4}$/.test(values.cardCvc.trim())) errors.cardCvc = "cardCvcInvalid";
+
+  return errors;
+}
+
+export function firstInvalidField(errors: CheckoutErrorKeys): CheckoutField | undefined {
+  return CHECKOUT_FIELDS.find((field) => errors[field] !== undefined);
+}
+
+/** What the API receives: address + last-4/expiry, never the full number. */
+export function toCheckoutPayload(values: CheckoutValues) {
+  const expiry = parseCardExpiry(values.cardExpiry) ?? { expiryMonth: 0, expiryYear: 0 };
+  const digits = values.cardNumber.replace(/[\s-]/g, "");
+  return {
+    shippingAddress: {
+      fullName: values.fullName.trim(),
+      email: values.email.trim(),
+      addressLine: values.addressLine.trim(),
+      city: values.city.trim(),
+      state: values.state.trim(),
+      postalCode: values.postalCode.trim(),
+      country: values.country,
+    },
+    payment: {
+      method: "card" as const,
+      last4: digits.slice(-4),
+      expiryMonth: expiry.expiryMonth,
+      expiryYear: expiry.expiryYear,
+    },
+  };
+}
