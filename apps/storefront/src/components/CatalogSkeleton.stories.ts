@@ -17,3 +17,8 @@ export const Mobile: Story = {
   args: { count: 4 },
   globals: { viewport: { value: "mobile" } },
 };
+export const ProductDetail: Story = { args: { variant: "detail", label: "Loading product…" } };
+export const ProductDetailMobile: Story = {
+  args: { variant: "detail", label: "Loading product…" },
+  globals: { viewport: { value: "mobile" } },
+};

@@ -67,6 +67,11 @@ withDefaults(
   display: grid;
   gap: var(--space-4);
 }
+.auth-layout :deep(.auth-required-note) {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
 .auth-layout :deep(.auth-form__submit) {
   width: 100%;
 }

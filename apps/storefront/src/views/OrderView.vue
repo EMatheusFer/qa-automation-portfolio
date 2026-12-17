@@ -3,6 +3,7 @@ import { onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { orderApi, OrderApiError, type Order } from "../checkout/orderApi";
 import BaseButton from "../components/BaseButton.vue";
+import BaseLinkButton from "../components/BaseLinkButton.vue";
 import EmptyState from "../components/EmptyState.vue";
 import FormAlert from "../components/FormAlert.vue";
 import OrderDetails from "../components/OrderDetails.vue";
@@ -19,6 +20,9 @@ const { locale, copy } = useLocale();
 
 type OrderStatus = "loading" | "ready" | "not-found" | "error";
 const status = ref<OrderStatus>("loading");
+// Only the redirect straight from checkout (?confirmed=1) is a
+// confirmation; revisiting from My orders is a plain detail view.
+const justConfirmed = () => route.query.confirmed === "1";
 const order = ref<Order | null>(null);
 
 async function load(): Promise<void> {
@@ -39,7 +43,7 @@ watch(() => route.params.id, load);
 <template>
   <div class="order-page">
     <h1 v-if="status !== 'not-found'" tabindex="-1" data-testid="order-title">
-      {{ copy.orders.confirmedTitle }}
+      {{ justConfirmed() ? copy.orders.confirmedTitle : copy.orders.detailsTitle }}
     </h1>
 
     <p v-if="status === 'loading'" data-testid="order-loading" aria-live="polite">
@@ -63,13 +67,18 @@ watch(() => route.params.id, load);
     />
 
     <template v-else-if="order">
-      <FormAlert variant="success" test-id="order-confirmed">
+      <FormAlert v-if="justConfirmed()" variant="success" test-id="order-confirmed">
         {{ copy.orders.confirmedText }}
       </FormAlert>
       <OrderDetails :order="order" :locale="locale" />
-      <RouterLink class="order-page__continue" to="/catalog" data-testid="order-continue">
-        {{ copy.orders.continueShopping }}
-      </RouterLink>
+      <div class="order-page__actions">
+        <BaseLinkButton variant="secondary" to="/account#orders" test-id="order-back-to-orders">
+          {{ copy.orders.backToMyOrders }}
+        </BaseLinkButton>
+        <RouterLink class="order-page__continue" to="/catalog" data-testid="order-continue">
+          {{ copy.orders.continueShopping }}
+        </RouterLink>
+      </div>
     </template>
   </div>
 </template>
@@ -80,7 +89,7 @@ watch(() => route.params.id, load);
   margin: 0 auto;
   padding: var(--space-8) var(--space-4) var(--space-16);
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-6);
 }
 .order-page h1 {
   margin: 0;
@@ -95,6 +104,11 @@ watch(() => route.params.id, load);
   display: grid;
   justify-items: start;
   gap: var(--space-4);
+}
+.order-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }
 .order-page__continue {
   justify-self: start;

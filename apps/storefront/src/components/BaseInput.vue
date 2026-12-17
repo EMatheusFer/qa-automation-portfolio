@@ -10,6 +10,8 @@ const props = withDefaults(
     hint?: string;
     error?: string;
     disabled?: boolean;
+    /** Focusable but not editable (e.g. while submitting). */
+    readonly?: boolean;
     required?: boolean;
     name?: string;
     autocomplete?: string;
@@ -22,6 +24,7 @@ const props = withDefaults(
     hint: undefined,
     error: undefined,
     disabled: false,
+    readonly: false,
     required: false,
     name: undefined,
     autocomplete: undefined,
@@ -29,7 +32,7 @@ const props = withDefaults(
     testId: undefined,
   },
 );
-const emit = defineEmits<{ "update:modelValue": [value: string] }>();
+const emit = defineEmits<{ "update:modelValue": [value: string]; blur: [event: FocusEvent] }>();
 const slots = useSlots();
 const inputId = useId();
 const inputRef = ref<HTMLInputElement | null>(null);
@@ -69,11 +72,13 @@ defineExpose({ focus });
         :autocomplete="autocomplete"
         :inputmode="inputMode"
         :disabled="disabled"
+        :readonly="readonly"
         :required="required"
         :aria-invalid="error ? true : undefined"
         :aria-describedby="describedBy"
         :data-testid="testId"
         @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
+        @blur="emit('blur', $event)"
       />
       <!-- Optional inline action (for example the password show/hide toggle). -->
       <div v-if="hasAction" class="base-input__action">

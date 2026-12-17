@@ -29,6 +29,12 @@ export interface CartApi {
   add(productId: string, quantity: number): Promise<CartLine[]>;
   setQuantity(productId: string, quantity: number): Promise<CartLine[]>;
   remove(productId: string): Promise<CartLine[]>;
+  /**
+   * Undo a removal: restores the exact previous quantity even when the
+   * line now resolves as unavailable (out of stock, above stock, or
+   * product gone) — `add` rejects or caps those, restore must not.
+   */
+  restore(productId: string, quantity: number): Promise<CartLine[]>;
   merge(items: GuestCartItem[]): Promise<CartLine[]>;
 }
 
@@ -131,6 +137,11 @@ export function createCartApi(
       }),
     remove: (productId) =>
       request(`/api/cart/items/${encodeURIComponent(productId)}`, { method: "DELETE" }),
+    restore: (productId, quantity) =>
+      request(`/api/cart/items/${encodeURIComponent(productId)}/restore`, {
+        method: "POST",
+        body: body({ quantity }),
+      }),
     merge: (items) =>
       request("/api/cart/merge", {
         method: "POST",

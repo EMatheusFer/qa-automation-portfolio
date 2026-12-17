@@ -33,15 +33,35 @@ export interface CartLine {
 export interface CartTotals {
   subtotalCents: number;
   totalQuantity: number;
+  /** Units on available lines (what the subtotal charges for). */
+  availableQuantity: number;
+  /** Units on unavailable lines (visible, never charged). */
+  unavailableQuantity: number;
+  /** Unavailable lines (for the warning count). */
   unavailableCount: number;
 }
 
+/**
+ * Totals for the summary and the header badge. `totalQuantity` counts
+ * every unit in the cart — available or not — so the header count and
+ * the summary "N items" always agree; only the subtotal excludes
+ * unavailable lines (their `lineTotalCents` is 0).
+ */
 export function cartTotals(lines: CartLine[]): CartTotals {
+  const available = lines.filter((line) => line.availability === "available");
+  const unavailable = lines.filter((line) => line.availability !== "available");
   return {
     subtotalCents: lines.reduce((sum, line) => sum + line.lineTotalCents, 0),
     totalQuantity: lines.reduce((sum, line) => sum + line.quantity, 0),
-    unavailableCount: lines.filter((line) => line.availability !== "available").length,
+    availableQuantity: available.reduce((sum, line) => sum + line.quantity, 0),
+    unavailableQuantity: unavailable.reduce((sum, line) => sum + line.quantity, 0),
+    unavailableCount: unavailable.length,
   };
+}
+
+/** Checkout stays blocked while any line is unavailable. */
+export function isCheckoutBlocked(lines: CartLine[]): boolean {
+  return lines.some((line) => line.availability !== "available");
 }
 
 /** Resolves one stored item against a product snapshot (current price). */

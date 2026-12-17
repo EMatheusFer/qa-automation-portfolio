@@ -71,6 +71,7 @@ const passwordFieldError = computed(
 );
 
 function onSubmit() {
+  if (props.submitting) return;
   errors.name = validateName(name.value);
   errors.email = validateEmail(email.value);
   errors.password = validateNewPassword(password.value);
@@ -92,9 +93,23 @@ function onSubmit() {
   });
 }
 
-function onFieldInput(field: "name" | "email" | "password") {
-  errors[field] = undefined;
-  emit("clear-field-error", field);
+const validators = {
+  name: validateName,
+  email: validateEmail,
+  password: validateNewPassword,
+} as const;
+const values = { name, email, password };
+function onFieldInput(field: "name" | "email" | "password", value: string) {
+  const serverError =
+    field === "name" ? props.nameError : field === "email" ? props.emailError : props.passwordError;
+  if (errors[field] || serverError) {
+    errors[field] = validators[field](value);
+    if (!errors[field] && serverError) emit("clear-field-error", field);
+  }
+}
+function onFieldBlur(field: "name" | "email" | "password") {
+  // Touched means visited: tabbing through empty validates too.
+  errors[field] = validators[field](values[field].value);
 }
 
 /** Focus helpers for server answers mapped back onto the form. */
@@ -121,6 +136,7 @@ defineExpose({ focusField, focusFormError });
       </FormAlert>
 
       <form class="auth-form" data-testid="register-form" novalidate @submit.prevent="onSubmit">
+        <p class="auth-required-note">{{ copy.auth.requiredNote }}</p>
         <BaseInput
           ref="nameRef"
           v-model="name"
@@ -131,9 +147,10 @@ defineExpose({ focusField, focusFormError });
           required
           :placeholder="copy.auth.namePlaceholder"
           :error="nameFieldError"
-          :disabled="submitting"
+          :readonly="submitting"
           test-id="register-name"
-          @update:model-value="onFieldInput('name')"
+          @update:model-value="onFieldInput('name', $event)"
+          @blur="onFieldBlur('name')"
         />
         <BaseInput
           ref="emailRef"
@@ -145,9 +162,10 @@ defineExpose({ focusField, focusFormError });
           required
           :placeholder="copy.auth.emailPlaceholder"
           :error="emailFieldError"
-          :disabled="submitting"
+          :readonly="submitting"
           test-id="register-email"
-          @update:model-value="onFieldInput('email')"
+          @update:model-value="onFieldInput('email', $event)"
+          @blur="onFieldBlur('email')"
         />
         <PasswordInput
           ref="passwordRef"
@@ -159,9 +177,10 @@ defineExpose({ focusField, focusFormError });
           :locale="locale"
           :hint="copy.auth.passwordHint"
           :error="passwordFieldError"
-          :disabled="submitting"
+          :readonly="submitting"
           test-id="register-password"
-          @update:model-value="onFieldInput('password')"
+          @update:model-value="onFieldInput('password', $event)"
+          @blur="onFieldBlur('password')"
         />
         <BaseButton
           type="submit"

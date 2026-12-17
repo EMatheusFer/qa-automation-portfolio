@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from "vue";
+import { computed, ref, useId } from "vue";
 
 export interface BaseSelectOption {
   value: string;
@@ -19,19 +19,40 @@ const props = withDefaults(
     hint?: string;
     error?: string;
     disabled?: boolean;
+    /** Focusable but not changeable (native select has no readonly). */
+    readonly?: boolean;
+    required?: boolean;
     name?: string;
+    autocomplete?: string;
     testId?: string;
   }>(),
   {
     hint: undefined,
     error: undefined,
     disabled: false,
+    readonly: false,
+    required: false,
     name: undefined,
+    autocomplete: undefined,
     testId: undefined,
   },
 );
-const emit = defineEmits<{ "update:modelValue": [value: string] }>();
+const emit = defineEmits<{ "update:modelValue": [value: string]; blur: [event: FocusEvent] }>();
 const selectId = useId();
+const selectRef = ref<HTMLSelectElement | null>(null);
+function focus() {
+  selectRef.value?.focus();
+}
+function onChange(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  if (props.readonly) {
+    // Keep focus and the submitted value; revert the visual change.
+    select.value = props.modelValue;
+    return;
+  }
+  emit("update:modelValue", select.value);
+}
+defineExpose({ focus });
 const describedBy = computed(() => {
   const ids: string[] = [];
   if (props.hint) ids.push(`${selectId}-hint`);
@@ -42,18 +63,25 @@ const describedBy = computed(() => {
 
 <template>
   <div class="base-select">
-    <label class="base-select__label" :for="selectId">{{ label }}</label>
+    <label class="base-select__label" :for="selectId">
+      {{ label }}<span v-if="required" aria-hidden="true"> *</span>
+    </label>
     <select
       :id="selectId"
+      ref="selectRef"
       class="base-select__field"
       :class="{ 'base-select__field--error': error }"
       :value="modelValue"
       :name="name"
+      :autocomplete="autocomplete"
       :disabled="disabled"
+      :aria-disabled="readonly || undefined"
+      :required="required"
       :aria-invalid="error ? true : undefined"
       :aria-describedby="describedBy"
       :data-testid="testId"
-      @change="emit('update:modelValue', ($event.target as HTMLSelectElement).value)"
+      @change="onChange"
+      @blur="emit('blur', $event)"
     >
       <option v-for="option in options" :key="option.value" :value="option.value">
         {{ option.label }}

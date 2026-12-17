@@ -139,6 +139,39 @@ describe("AppHeader authenticated state", () => {
   });
 });
 
+describe("AppHeader current page and compact checkout header", () => {
+  it("marks Catalog, Admin and Cart with aria-current on their pages", async () => {
+    const catalog = await render(AppHeader, { ...visitor, currentPath: "/catalog" });
+    expect(catalog).toMatch(/aria-current="page"[^>]*data-testid="header-catalog"/);
+    const cart = await render(AppHeader, { ...visitor, currentPath: "/cart" });
+    expect(cart).toMatch(/aria-current="page"[^>]*data-testid="header-cart"/);
+    const admin = await render(AppHeader, {
+      locale: "en",
+      theme: "light",
+      sessionStatus: "authenticated",
+      user: { ...USER, role: "admin" as const },
+      cartCount: 0,
+      currentPath: "/admin",
+    });
+    expect(admin).toMatch(/aria-current="page"[^>]*data-testid="header-admin"/);
+    const home = await render(AppHeader, { ...visitor, currentPath: "/" });
+    // The brand link is current on home (router), Catalog/Cart are not.
+    expect(home).not.toMatch(/aria-current="page"[^>]*data-testid="header-catalog"/);
+    expect(home).not.toMatch(/aria-current="page"[^>]*data-testid="header-cart"/);
+  });
+
+  it("compacts on checkout without moving theme/language", async () => {
+    const html = await render(AppHeader, { ...visitor, currentPath: "/checkout", compact: true });
+    expect(html).toContain("app-header--compact");
+    expect(html).not.toContain('data-testid="header-catalog"');
+    expect(html).not.toContain("Demo store for test automation");
+    // Preferences stay in place for visitors.
+    expect(html).toContain('data-testid="theme-toggle"');
+    expect(html).toContain('data-testid="locale-en"');
+    expectUniqueTestIds(html);
+  });
+});
+
 describe("UserMenu open state", () => {
   it("shows identity, account/orders links and checked theme/language radios", async () => {
     const html = await render(UserMenu, {

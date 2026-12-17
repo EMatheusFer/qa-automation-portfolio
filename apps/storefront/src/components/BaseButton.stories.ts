@@ -40,6 +40,16 @@ export const Loading: Story = {
   }),
 };
 export const Disabled: Story = { args: { disabled: true } };
+// Locked while a sibling request runs (admin Cancel): focusable and
+// click-guarded via aria-disabled instead of native disabled.
+export const AriaDisabled: Story = {
+  args: { ariaDisabled: true, variant: "secondary" },
+  render: (args) => ({
+    components: { BaseButton },
+    setup: () => ({ args }),
+    template: `<BaseButton v-bind="args">Cancel</BaseButton>`,
+  }),
+};
 export const Portuguese: Story = {
   render: () => ({
     components: { BaseButton },

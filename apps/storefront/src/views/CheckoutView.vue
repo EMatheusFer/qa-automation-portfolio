@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { useSession } from "../auth/useSession";
-import { orderApi, OrderApiError } from "../checkout/orderApi";
+import { orderApi, OrderApiError, shippingForSubtotal } from "../checkout/orderApi";
 import { toCheckoutPayload, type CheckoutValues } from "../checkout/validation";
 import BaseButton from "../components/BaseButton.vue";
 import CheckoutForm from "../components/CheckoutForm.vue";
@@ -37,6 +37,9 @@ function newIdempotencyKey(): string {
 }
 
 const hasUnavailable = computed(() => cart.totals.value.unavailableCount > 0);
+const totalCents = computed(
+  () => cart.totals.value.subtotalCents + shippingForSubtotal(cart.totals.value.subtotalCents),
+);
 const isEmpty = computed(() => cart.lines.value.length === 0);
 
 onMounted(() => {
@@ -44,12 +47,13 @@ onMounted(() => {
 });
 
 async function onSubmit(values: CheckoutValues): Promise<void> {
+  if (submitting.value) return;
   submitting.value = true;
   submitError.value = null;
   try {
     const order = await orderApi.create(toCheckoutPayload(values), idempotencyKey.value);
     await cart.refresh();
-    await router.replace(`/orders/${order.id}`);
+    await router.replace({ path: `/orders/${order.id}`, query: { confirmed: "1" } });
   } catch (error) {
     if (
       error instanceof OrderApiError &&
@@ -63,6 +67,23 @@ async function onSubmit(values: CheckoutValues): Promise<void> {
       // the retry returns it instead of duplicating.
       submitError.value = "generic";
     }
+    // The error belongs to the whole submit: focus its alert — or
+    // whatever replaced the form after the refresh (blocked-cart
+    // alert, empty-cart heading on EMPTY_CART, cart-error alert when
+    // the refresh itself failed) — never leave keyboard users on a
+    // removed submit button with focus dropped to <body>.
+    submitting.value = false;
+    await nextTick();
+    document
+      .querySelector<HTMLElement>(
+        [
+          '[data-testid="checkout-submit-error"]',
+          '[data-testid="checkout-blocked-alert"]',
+          '[data-testid="checkout-empty-title"]',
+          '[data-testid="checkout-cart-error-alert"]',
+        ].join(", "),
+      )
+      ?.focus();
   } finally {
     submitting.value = false;
   }
@@ -95,7 +116,7 @@ async function onSubmit(values: CheckoutValues): Promise<void> {
       class="checkout-page__state"
       data-testid="checkout-cart-error"
     >
-      <FormAlert variant="danger" :title="copy.cart.errorTitle">
+      <FormAlert variant="danger" :title="copy.cart.errorTitle" test-id="checkout-cart-error-alert">
         {{ copy.cart.errorText }}
       </FormAlert>
       <BaseButton test-id="checkout-cart-retry" @click="cart.refresh">
@@ -117,12 +138,17 @@ async function onSubmit(values: CheckoutValues): Promise<void> {
       :description="copy.checkout.emptyText"
       :action-label="copy.checkout.browseCatalog"
       test-id="checkout-empty"
+      heading-test-id="checkout-empty-title"
       action-test-id="checkout-empty-browse"
       @action="router.push('/catalog')"
     />
 
     <div v-else-if="hasUnavailable" class="checkout-page__state" data-testid="checkout-blocked">
-      <FormAlert variant="danger" :title="copy.checkout.unavailableTitle">
+      <FormAlert
+        variant="danger"
+        :title="copy.checkout.unavailableTitle"
+        test-id="checkout-blocked-alert"
+      >
         {{ copy.checkout.unavailableText }}
       </FormAlert>
       <BaseButton test-id="checkout-review-cart" @click="router.push('/cart')">
@@ -131,6 +157,12 @@ async function onSubmit(values: CheckoutValues): Promise<void> {
     </div>
 
     <div v-else class="checkout-page__layout">
+      <!-- Summary first in the DOM: on mobile it sits above the form
+           (collapsed to title + total); on desktop grid placement
+           puts it in the sticky right column. -->
+      <div class="checkout-page__summary">
+        <OrderSummary :lines="cart.lines.value" :locale="locale" />
+      </div>
       <div class="checkout-page__form">
         <FormAlert
           v-if="submitError"
@@ -149,10 +181,10 @@ async function onSubmit(values: CheckoutValues): Promise<void> {
           :initial-email="session.user.value?.email ?? ''"
           :initial-name="session.user.value?.name ?? ''"
           :submitting="submitting"
+          :total-cents="totalCents"
           @submit="onSubmit"
         />
       </div>
-      <OrderSummary :lines="cart.lines.value" :locale="locale" />
     </div>
   </div>
 </template>
@@ -206,10 +238,27 @@ async function onSubmit(values: CheckoutValues): Promise<void> {
 .checkout-page__form {
   display: grid;
   gap: var(--space-4);
+  grid-column: 1;
+  grid-row: 1;
+}
+.checkout-page__summary {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  top: var(--space-4);
 }
 @media (max-width: 56rem) {
   .checkout-page__layout {
     grid-template-columns: 1fr;
+  }
+  .checkout-page__summary {
+    grid-column: 1;
+    grid-row: 1;
+    position: static;
+  }
+  .checkout-page__form {
+    grid-column: 1;
+    grid-row: 2;
   }
   .checkout-page h1 {
     font-size: var(--text-3xl);

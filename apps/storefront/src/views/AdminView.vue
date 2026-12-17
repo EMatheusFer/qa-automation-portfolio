@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { adminApi, AdminApiError } from "../admin/adminApi";
 import {
   toAdminProductInput,
@@ -10,6 +10,7 @@ import { useSession } from "../auth/useSession";
 import type { CatalogProduct } from "../catalog/catalogApi";
 import AdminProductForm from "../components/AdminProductForm.vue";
 import BaseButton from "../components/BaseButton.vue";
+import EmptyState from "../components/EmptyState.vue";
 import FormAlert from "../components/FormAlert.vue";
 import { useLocale } from "../composables/useLocale";
 
@@ -33,6 +34,10 @@ const submitting = ref(false);
 const notice = ref("");
 const operationError = ref(false);
 const slugError = ref<string | undefined>(undefined);
+const noticeRef = ref<HTMLElement | null>(null);
+const formHeadingRef = ref<HTMLElement | null>(null);
+// Where focus returns when the form closes without saving.
+const formTriggerTestId = ref("admin-new-product");
 
 const isAdmin = computed(
   () => session.status.value === "authenticated" && session.user.value?.role === "admin",
@@ -73,12 +78,21 @@ async function load(): Promise<void> {
 onMounted(load);
 watch(() => session.status.value, load);
 
+async function focusForm(): Promise<void> {
+  await nextTick();
+  formHeadingRef.value?.scrollIntoView({ block: "start" });
+  // First field, so keyboard users land where the work is.
+  document.querySelector<HTMLElement>('[data-testid="admin-slug"]')?.focus();
+}
+
 function openCreate(): void {
   creating.value = true;
   editing.value = null;
   confirmingDelete.value = null;
   slugError.value = undefined;
   notice.value = "";
+  formTriggerTestId.value = "admin-new-product";
+  void focusForm();
 }
 
 function openEdit(product: CatalogProduct): void {
@@ -87,12 +101,40 @@ function openEdit(product: CatalogProduct): void {
   confirmingDelete.value = null;
   slugError.value = undefined;
   notice.value = "";
+  formTriggerTestId.value = `admin-edit-${product.slug}`;
+  void focusForm();
 }
 
 function closeForm(): void {
   creating.value = false;
   editing.value = null;
   slugError.value = undefined;
+}
+
+async function cancelForm(): Promise<void> {
+  closeForm();
+  await nextTick();
+  document.querySelector<HTMLElement>(`[data-testid="${formTriggerTestId.value}"]`)?.focus();
+}
+
+async function askDelete(product: CatalogProduct): Promise<void> {
+  confirmingDelete.value = product;
+  await nextTick();
+  // Safe default: focus lands on Cancel, never on the destructive action.
+  document
+    .querySelector<HTMLElement>(`[data-testid="admin-cancel-delete-${product.slug}"]`)
+    ?.focus();
+}
+
+async function cancelDelete(product: CatalogProduct): Promise<void> {
+  confirmingDelete.value = null;
+  await nextTick();
+  document.querySelector<HTMLElement>(`[data-testid="admin-delete-${product.slug}"]`)?.focus();
+}
+
+async function focusNotice(): Promise<void> {
+  await nextTick();
+  noticeRef.value?.focus();
 }
 
 async function onSubmit(values: AdminProductValues): Promise<void> {
@@ -107,12 +149,23 @@ async function onSubmit(values: AdminProductValues): Promise<void> {
     notice.value = copy.value.admin.saved(saved.name[locale.value]);
     closeForm();
     await load();
+    await focusNotice();
   } catch (error) {
-    if (error instanceof AdminApiError && error.code === "SLUG_ALREADY_EXISTS") {
+    const slugTaken = error instanceof AdminApiError && error.code === "SLUG_ALREADY_EXISTS";
+    if (slugTaken) {
       slugError.value = copy.value.admin.slugTaken;
     } else {
       operationError.value = true;
     }
+    // Focus the error: the slug field for a conflict, the alert
+    // otherwise — a failed save must not strand focus on Save.
+    submitting.value = false;
+    await nextTick();
+    document
+      .querySelector<HTMLElement>(
+        slugTaken ? '[data-testid="admin-slug"]' : '[data-testid="admin-operation-error"]',
+      )
+      ?.focus();
   } finally {
     submitting.value = false;
   }
@@ -127,8 +180,12 @@ async function onDelete(product: CatalogProduct): Promise<void> {
     confirmingDelete.value = null;
     if (editing.value?.id === product.id) closeForm();
     await load();
+    await focusNotice();
   } catch {
     operationError.value = true;
+    submitting.value = false;
+    await nextTick();
+    document.querySelector<HTMLElement>('[data-testid="admin-operation-error"]')?.focus();
   } finally {
     submitting.value = false;
   }
@@ -165,7 +222,14 @@ function money(product: CatalogProduct): string {
     </div>
 
     <template v-else>
-      <p v-if="notice" class="admin-page__notice" data-testid="admin-notice" aria-live="polite">
+      <p
+        v-if="notice"
+        ref="noticeRef"
+        class="admin-page__notice"
+        tabindex="-1"
+        data-testid="admin-notice"
+        aria-live="polite"
+      >
         {{ notice }}
       </p>
       <FormAlert v-if="operationError" variant="danger" test-id="admin-operation-error">
@@ -179,7 +243,9 @@ function money(product: CatalogProduct): string {
       </div>
 
       <section v-if="formOpen" class="admin-page__form-section">
-        <h2>{{ editing ? copy.admin.editProduct : copy.admin.newProduct }}</h2>
+        <h2 ref="formHeadingRef" tabindex="-1">
+          {{ editing ? copy.admin.editProductNamed(editing.name[locale]) : copy.admin.newProduct }}
+        </h2>
         <AdminProductForm
           :key="editing?.id ?? 'new'"
           :initial="formInitial"
@@ -187,12 +253,22 @@ function money(product: CatalogProduct): string {
           :submitting="submitting"
           :submit-label="editing ? copy.admin.saveChanges : copy.admin.createProduct"
           :server-error="slugError"
+          :editing-slug="editing?.slug"
           @submit="onSubmit"
-          @cancel="closeForm"
+          @cancel="cancelForm"
         />
       </section>
 
-      <div class="admin-page__table-wrap">
+      <EmptyState
+        v-if="products.length === 0"
+        :title="copy.admin.emptyTitle"
+        :description="copy.admin.emptyText"
+        :action-label="copy.admin.newProduct"
+        test-id="admin-empty"
+        action-test-id="admin-empty-new"
+        @action="openCreate"
+      />
+      <div v-else class="admin-page__table-wrap">
         <table class="admin-page__table" data-testid="admin-product-table">
           <thead>
             <tr>
@@ -226,11 +302,12 @@ function money(product: CatalogProduct): string {
                     {{ copy.admin.edit }}
                   </BaseButton>
                   <BaseButton
-                    variant="danger"
+                    variant="ghost"
                     size="sm"
+                    class="admin-page__delete"
                     :aria-label="copy.admin.deleteLabel(product.name[locale])"
                     :test-id="`admin-delete-${product.slug}`"
-                    @click="confirmingDelete = product"
+                    @click="askDelete(product)"
                   >
                     {{ copy.admin.delete }}
                   </BaseButton>
@@ -241,6 +318,18 @@ function money(product: CatalogProduct): string {
                   :data-testid="`admin-confirm-delete-${product.slug}`"
                 >
                   <p>{{ copy.admin.confirmDelete(product.name[locale]) }}</p>
+                  <!-- aria-disabled, not native disabled: askDelete
+                       focuses this button, and locking it natively
+                       mid-delete would drop that focus to <body>. -->
+                  <BaseButton
+                    variant="secondary"
+                    size="sm"
+                    :aria-disabled="submitting"
+                    :test-id="`admin-cancel-delete-${product.slug}`"
+                    @click="cancelDelete(product)"
+                  >
+                    {{ copy.admin.cancel }}
+                  </BaseButton>
                   <BaseButton
                     variant="danger"
                     size="sm"
@@ -249,14 +338,6 @@ function money(product: CatalogProduct): string {
                     @click="onDelete(product)"
                   >
                     {{ copy.admin.confirmDeleteAction }}
-                  </BaseButton>
-                  <BaseButton
-                    variant="secondary"
-                    size="sm"
-                    :test-id="`admin-cancel-delete-${product.slug}`"
-                    @click="confirmingDelete = null"
-                  >
-                    {{ copy.admin.cancel }}
                   </BaseButton>
                 </div>
               </td>
@@ -274,7 +355,7 @@ function money(product: CatalogProduct): string {
   margin: 0 auto;
   padding: var(--space-8) var(--space-4) var(--space-16);
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-6);
 }
 .admin-page h1 {
   margin: 0;
@@ -346,7 +427,35 @@ function money(product: CatalogProduct): string {
 .admin-page__row-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
+}
+/* Destructive action stays visually quiet and physically apart from
+   Edit, so a mis-tap does not land on Delete. */
+.admin-page__delete {
+  margin-left: var(--space-6);
+  color: var(--color-danger);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.admin-page__notice:focus-visible,
+.admin-page__form-section h2:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+@media (max-width: 40rem) {
+  .admin-page__table th,
+  .admin-page__table td {
+    padding: var(--space-2);
+  }
+  .admin-page__row-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin-page__delete {
+    margin-left: 0;
+    margin-top: var(--space-3);
+  }
 }
 .admin-page__confirm {
   display: flex;

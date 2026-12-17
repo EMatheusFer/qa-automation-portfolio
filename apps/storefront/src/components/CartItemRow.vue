@@ -12,9 +12,16 @@ import QuantitySelector from "./QuantitySelector.vue";
  * `cart-item-<slug>`, `cart-quantity-<slug>-input`,
  * `cart-remove-<slug>`, `cart-line-total-<slug>`. Unavailable lines
  * (out of stock, insufficient stock, removed product) stay visible,
- * explain themselves in text and are excluded from the subtotal.
+ * are excluded from the subtotal and never rely on color alone: a
+ * state-specific badge ("Out of stock", "Only X in stock",
+ * "Unavailable"), a dashed border, a dimmed media tile and an
+ * explanatory sentence associated with the line, the quantity input
+ * and the remove action via `aria-describedby`.
  */
-const props = withDefaults(defineProps<{ line: CartLine; locale?: Locale }>(), { locale: "en" });
+const props = withDefaults(defineProps<{ line: CartLine; locale?: Locale; pending?: boolean }>(), {
+  locale: "en",
+  pending: false,
+});
 const emit = defineEmits<{
   "update:quantity": [quantity: number];
   remove: [];
@@ -24,6 +31,20 @@ const copy = computed(() => messages[props.locale].cart);
 const key = computed(() => props.line.slug ?? props.line.productId);
 const name = computed(() => props.line.name?.[props.locale] ?? copy.value.unknownProduct);
 const available = computed(() => props.line.availability === "available");
+const nameId = computed(() => `cart-item-name-${key.value}`);
+const unavailableId = computed(() => `cart-unavailable-${key.value}`);
+const badge = computed(() => {
+  switch (props.line.availability) {
+    case "out-of-stock":
+      return { variant: "danger" as const, label: copy.value.outOfStockBadge };
+    case "insufficient-stock":
+      return { variant: "warning" as const, label: copy.value.insufficientBadge(props.line.stock) };
+    case "not-found":
+      return { variant: "danger" as const, label: copy.value.unavailable };
+    default:
+      return null;
+  }
+});
 const unavailableText = computed(() => {
   switch (props.line.availability) {
     case "out-of-stock":
@@ -55,13 +76,20 @@ const initials = computed(() =>
 </script>
 
 <template>
-  <article class="cart-item" :data-testid="`cart-item-${key}`" :data-product-id="line.productId">
+  <article
+    :class="['cart-item', { 'cart-item--unavailable': !available }]"
+    :data-testid="`cart-item-${key}`"
+    :data-product-id="line.productId"
+    :data-availability="line.availability"
+    :aria-labelledby="nameId"
+    :aria-describedby="available ? undefined : unavailableId"
+  >
     <div class="cart-item__media" aria-hidden="true">
       <span class="cart-item__initials">{{ initials }}</span>
     </div>
     <div class="cart-item__body">
       <div class="cart-item__heading">
-        <h2 class="cart-item__name" :data-testid="`cart-item-name-${key}`">
+        <h2 :id="nameId" class="cart-item__name" :data-testid="`cart-item-name-${key}`">
           <RouterLink
             v-if="line.slug && line.availability !== 'not-found'"
             class="cart-item__name-link"
@@ -72,29 +100,48 @@ const initials = computed(() =>
           </RouterLink>
           <template v-else>{{ name }}</template>
         </h2>
-        <BaseBadge v-if="!available" variant="danger" :test-id="`cart-unavailable-badge-${key}`">
-          {{ copy.unavailable }}
+        <BaseBadge v-if="badge" :variant="badge.variant" :test-id="`cart-unavailable-badge-${key}`">
+          {{ badge.label }}
         </BaseBadge>
       </div>
       <p class="cart-item__unit-price" :data-testid="`cart-unit-price-${key}`">
         {{ money(line.priceCents) }} {{ copy.each }}
       </p>
-      <p v-if="!available" class="cart-item__unavailable" :data-testid="`cart-unavailable-${key}`">
+      <p
+        v-if="!available"
+        :id="unavailableId"
+        class="cart-item__unavailable"
+        :data-testid="`cart-unavailable-${key}`"
+      >
         {{ unavailableText }}
       </p>
       <div class="cart-item__actions">
+        <!-- max is the stock, never the (higher) quantity: stepping
+             down from an insufficient line (qty 5, stock 2) emits 2,
+             the same cap the guest cart applies, instead of 4, which
+             the account API would have to refuse or accept piecemeal. -->
         <QuantitySelector
           :model-value="line.quantity"
-          :max="Math.max(line.stock, line.quantity)"
+          :max="line.stock"
           :locale="locale"
-          :label="copy.quantityLabel(name)"
+          :item-name="name"
+          allow-zero
+          :pending="pending"
+          :hint="
+            available && line.quantity >= line.stock && line.stock > 0
+              ? copy.maxStock(line.stock)
+              : undefined
+          "
           :disabled="line.availability === 'out-of-stock' || line.availability === 'not-found'"
+          :described-by="available ? undefined : unavailableId"
           :test-id-prefix="`cart-quantity-${key}`"
           @update:model-value="emit('update:quantity', $event)"
         />
         <BaseButton
           variant="ghost"
+          :loading="pending"
           :aria-label="copy.removeLabel(name)"
+          :aria-describedby="available ? undefined : unavailableId"
           :test-id="`cart-remove-${key}`"
           @click="emit('remove')"
         >
@@ -102,7 +149,9 @@ const initials = computed(() =>
         </BaseButton>
         <p class="cart-item__total">
           <span class="cart-item__total-label">{{ copy.lineTotal }}:</span>
-          <span :data-testid="`cart-line-total-${key}`">{{ money(line.lineTotalCents) }}</span>
+          <span :data-testid="`cart-line-total-${key}`">{{
+            available ? money(line.lineTotalCents) : `— ${copy.notIncluded}`
+          }}</span>
         </p>
       </div>
     </div>
@@ -119,10 +168,24 @@ const initials = computed(() =>
   border-radius: var(--radius-lg);
   background: var(--color-surface);
 }
+/*
+ * Unavailable lines are distinguishable without color: dashed border
+ * (border-strong keeps at least 3:1 against the surface in both
+ * themes), a recessed dashed media tile and the state badge text.
+ * Text colors stay on the AA tokens — nothing is faded with opacity.
+ */
+.cart-item--unavailable {
+  border: 1px dashed var(--color-border-strong);
+}
+.cart-item--unavailable .cart-item__media {
+  border: 1px dashed var(--color-border-strong);
+  background: var(--color-surface);
+}
 .cart-item__media {
   display: grid;
   place-items: center;
   aspect-ratio: 1;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: var(--color-surface-elevated);
 }
@@ -169,6 +232,8 @@ const initials = computed(() =>
   color: var(--color-text-muted);
 }
 .cart-item__unavailable {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--color-border-strong);
   font-weight: 600;
   color: var(--color-text);
 }

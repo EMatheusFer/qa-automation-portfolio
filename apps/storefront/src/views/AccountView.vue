@@ -4,6 +4,7 @@ import { RouterLink } from "vue-router";
 import { useSession } from "../auth/useSession";
 import { orderApi, type Order } from "../checkout/orderApi";
 import BaseButton from "../components/BaseButton.vue";
+import EmptyState from "../components/EmptyState.vue";
 import FormAlert from "../components/FormAlert.vue";
 import { useLocale } from "../composables/useLocale";
 
@@ -134,15 +135,25 @@ async function retry() {
           {{ copy.orders.retry }}
         </BaseButton>
       </div>
-      <p v-else-if="orders.length === 0" data-testid="account-orders-empty">
-        {{ copy.orders.empty }}
-      </p>
+      <EmptyState
+        v-else-if="orders.length === 0"
+        :title="copy.orders.emptyTitle"
+        :description="copy.orders.emptyText"
+        :action-label="copy.account.continueShopping"
+        test-id="account-orders-empty"
+        action-test-id="account-orders-empty-browse"
+        @action="$router.push('/catalog')"
+      />
       <ul v-else class="account__order-list" data-testid="account-order-list">
         <li v-for="order in orders" :key="order.id">
           <RouterLink
             class="account__order"
             :to="`/orders/${order.id}`"
-            :aria-label="copy.orders.viewOrder(order.id)"
+            :aria-label="
+              copy.orders.viewOrderLabel(
+                `${order.id} ${orderDate(order)} ${copy.orders.statusConfirmed} ${orderTotal(order)}`,
+              )
+            "
             :data-testid="`account-order-${order.id}`"
           >
             <span class="account__order-id">{{ order.id }}</span>

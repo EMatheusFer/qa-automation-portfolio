@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useSession } from "../auth/useSession";
 import BaseButton from "../components/BaseButton.vue";
+import BaseLinkButton from "../components/BaseLinkButton.vue";
 import CartItemRow from "../components/CartItemRow.vue";
 import CartSummary from "../components/CartSummary.vue";
 import EmptyState from "../components/EmptyState.vue";
 import FormAlert from "../components/FormAlert.vue";
 import { useCart } from "../composables/useCart";
 import { useLocale } from "../composables/useLocale";
-import type { CartLine } from "../cart/cartLogic";
+import { isCheckoutBlocked, type CartLine } from "../cart/cartLogic";
 
 /**
  * Cart page (`/cart`), open to visitors: the guest cart persists in the
@@ -32,20 +33,67 @@ const modeNote = computed(() =>
     : copy.value.cart.guestNote,
 );
 
-async function onQuantity(line: CartLine, quantity: number): Promise<void> {
+const pendingIds = ref<string[]>([]);
+const removedLine = ref<CartLine | null>(null);
+
+function lineName(line: CartLine): string {
+  return line.name?.[locale.value] ?? copy.value.cart.unknownProduct;
+}
+
+async function withPending(line: CartLine, operation: () => Promise<void>): Promise<boolean> {
+  if (pendingIds.value.includes(line.productId)) return false;
+  pendingIds.value = [...pendingIds.value, line.productId];
   try {
-    await cart.setQuantity(line, quantity);
+    await operation();
+    return true;
   } catch {
     // operationFailed shows the alert; lines keep the last truth.
+    return false;
+  } finally {
+    pendingIds.value = pendingIds.value.filter((id) => id !== line.productId);
   }
 }
 
-async function onRemove(line: CartLine): Promise<void> {
-  try {
-    await cart.remove(line);
-  } catch {
-    // See onQuantity.
+async function onQuantity(line: CartLine, quantity: number): Promise<void> {
+  if (quantity <= 0) {
+    await onRemove(line);
+    return;
   }
+  await withPending(line, () => cart.setQuantity(line, quantity));
+}
+
+/**
+ * Removal keeps focus predictable (next row, else previous, else the
+ * empty-state heading) and offers undo in a live region — removing
+ * must never strand keyboard users on <body> or be irreversible by
+ * accident (including quantity 0).
+ */
+async function onRemove(line: CartLine): Promise<void> {
+  const index = cart.lines.value.findIndex((candidate) => candidate.productId === line.productId);
+  const succeeded = await withPending(line, () => cart.remove(line));
+  if (!succeeded) return;
+  removedLine.value = line;
+  await nextTick();
+  const remaining = cart.lines.value;
+  const next = remaining[Math.min(index, remaining.length - 1)];
+  const target = next
+    ? document.querySelector<HTMLElement>(
+        `[data-testid="cart-remove-${next.slug ?? next.productId}"]`,
+      )
+    : document.querySelector<HTMLElement>('[data-testid="cart-empty"] h2');
+  target?.focus();
+}
+
+async function onUndoRemove(): Promise<void> {
+  const line = removedLine.value;
+  if (!line) return;
+  const succeeded = await withPending(line, () => cart.restore(line));
+  if (!succeeded) return;
+  removedLine.value = null;
+  await nextTick();
+  document
+    .querySelector<HTMLElement>(`[data-testid="cart-remove-${line.slug ?? line.productId}"]`)
+    ?.focus();
 }
 
 function onCheckout(): void {
@@ -80,6 +128,18 @@ function onCheckout(): void {
       {{ copy.cart.operationError }}
     </FormAlert>
 
+    <!-- Live region mounted empty from the start so the removal is
+         announced; the visual undo box below is not itself live. -->
+    <span class="sr-only" role="status" data-testid="cart-removed-live">
+      {{ removedLine ? copy.cart.removed(lineName(removedLine)) : "" }}
+    </span>
+    <div v-if="removedLine" class="cart-page__undo" data-testid="cart-removed-notice">
+      <span>{{ copy.cart.removed(lineName(removedLine)) }}</span>
+      <BaseButton variant="secondary" size="sm" test-id="cart-undo-remove" @click="onUndoRemove">
+        {{ copy.cart.undo }}
+      </BaseButton>
+    </div>
+
     <p v-if="cart.status.value === 'loading'" data-testid="cart-loading" aria-live="polite">
       {{ copy.cart.loading }}
     </p>
@@ -100,21 +160,28 @@ function onCheckout(): void {
           <CartItemRow
             :line="line"
             :locale="locale"
+            :pending="pendingIds.includes(line.productId)"
             @update:quantity="onQuantity(line, $event)"
             @remove="onRemove(line)"
           />
         </li>
       </ul>
-      <CartSummary
-        :subtotal-cents="cart.totals.value.subtotalCents"
-        :total-quantity="cart.totals.value.totalQuantity"
-        :unavailable-count="cart.totals.value.unavailableCount"
-        :locale="locale"
-        :checkout-label="checkoutLabel"
-        :checkout-disabled="cart.totals.value.unavailableCount > 0"
-        :note="cart.totals.value.unavailableCount > 0 ? copy.checkout.unavailableText : undefined"
-        @checkout="onCheckout"
-      />
+      <div class="cart-page__aside">
+        <CartSummary
+          :subtotal-cents="cart.totals.value.subtotalCents"
+          :total-quantity="cart.totals.value.totalQuantity"
+          :available-quantity="cart.totals.value.availableQuantity"
+          :unavailable-quantity="cart.totals.value.unavailableQuantity"
+          :unavailable-count="cart.totals.value.unavailableCount"
+          :locale="locale"
+          :checkout-label="checkoutLabel"
+          :checkout-disabled="isCheckoutBlocked(cart.lines.value)"
+          @checkout="onCheckout"
+        />
+        <BaseLinkButton variant="secondary" to="/catalog" test-id="cart-continue-shopping">
+          {{ copy.cart.continueShopping }}
+        </BaseLinkButton>
+      </div>
     </div>
   </div>
 </template>
@@ -154,6 +221,29 @@ function onCheckout(): void {
   grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
   gap: var(--space-6);
   align-items: start;
+}
+.cart-page__undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-weight: 600;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.cart-page__aside {
+  display: grid;
+  gap: var(--space-3);
 }
 .cart-page__list {
   display: grid;

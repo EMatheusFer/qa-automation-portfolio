@@ -79,3 +79,5 @@ export const DesktopGrid: Story = {
   globals: { viewport: { value: "desktop" } },
   render: Grid.render,
 };
+export const Adding: Story = { args: { adding: true } };
+export const AddingDark: Story = { args: { adding: true }, globals: { theme: "dark" } };

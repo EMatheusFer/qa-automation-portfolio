@@ -194,6 +194,65 @@ describe("checkout / orders API", () => {
     expect(product.json().data.stock).toBe(42);
   });
 
+  it("accepts an optional address line and a missing state where it is not postal", async () => {
+    const api = await buildTestApp();
+    const { cookie } = await registerUser(api);
+    await addToCart(api, { cookie }, "prod_lamp", 1);
+    const response = await api.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers: { cookie },
+      payload: {
+        ...CHECKOUT,
+        shippingAddress: {
+          ...CHECKOUT.shippingAddress,
+          addressLine2: "Apto 42",
+          state: "",
+          country: "PT",
+          postalCode: "1000-100",
+        },
+      },
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json().data.order.shippingAddress.addressLine2).toBe("Apto 42");
+    expect(response.json().data.order.shippingAddress.state).toBe("");
+  });
+
+  it("treats an empty address line 2 as absent instead of invalid", async () => {
+    const api = await buildTestApp();
+    for (const addressLine2 of ["", "   "]) {
+      const { cookie } = await registerUser(api);
+      await addToCart(api, { cookie }, "prod_lamp", 1);
+      const response = await api.inject({
+        method: "POST",
+        url: "/api/orders",
+        headers: { cookie },
+        payload: {
+          ...CHECKOUT,
+          shippingAddress: { ...CHECKOUT.shippingAddress, addressLine2 },
+        },
+      });
+      expect(response.statusCode, JSON.stringify(addressLine2)).toBe(201);
+      expect(response.json().data.order.shippingAddress).not.toHaveProperty("addressLine2");
+    }
+  });
+
+  it("still requires state for countries where carriers expect it", async () => {
+    const api = await buildTestApp();
+    const { cookie } = await registerUser(api);
+    await addToCart(api, { cookie }, "prod_lamp", 1);
+    const response = await api.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers: { cookie },
+      payload: {
+        ...CHECKOUT,
+        shippingAddress: { ...CHECKOUT.shippingAddress, state: "", country: "US" },
+      },
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
   it("is idempotent per key: a retry returns the same order, stock moves once", async () => {
     const api = await buildTestApp();
     const { cookie } = await registerUser(api);

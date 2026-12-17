@@ -13,11 +13,16 @@ const props = withDefaults(
     variant?: "danger" | "success" | "info";
     title?: string;
     testId?: string;
+    /** Set false when a persistent live region elsewhere announces
+     *  the same message, so it is not announced twice. */
+    live?: boolean;
   }>(),
-  { variant: "info", title: undefined, testId: undefined },
+  { variant: "info", title: undefined, testId: undefined, live: true },
 );
 
-const role = computed(() => (props.variant === "danger" ? "alert" : "status"));
+const role = computed(() =>
+  props.live ? (props.variant === "danger" ? "alert" : "status") : undefined,
+);
 </script>
 
 <template>

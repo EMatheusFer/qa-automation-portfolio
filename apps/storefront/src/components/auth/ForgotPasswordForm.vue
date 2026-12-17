@@ -44,6 +44,7 @@ const emailRef = ref<InstanceType<typeof BaseInput> | null>(null);
 const rootRef = ref<HTMLElement | null>(null);
 
 function onSubmit() {
+  if (props.submitting) return;
   error.value = validateEmail(email.value);
   if (error.value) {
     void nextTick(() => emailRef.value?.focus());
@@ -56,9 +57,14 @@ const emailFieldError = computed(
   () => (error.value ? copy.value.validation[error.value] : undefined) ?? props.emailError,
 );
 
-function onEmailInput() {
-  error.value = undefined;
-  if (props.emailError) emit("clear-field-error", "email");
+function onEmailInput(value: string) {
+  if (error.value || props.emailError) {
+    error.value = validateEmail(value);
+    if (!error.value && props.emailError) emit("clear-field-error", "email");
+  }
+}
+function onEmailBlur() {
+  error.value = validateEmail(email.value);
 }
 function focusField() {
   emailRef.value?.focus();
@@ -109,6 +115,7 @@ defineExpose({ focusFormError, focusSent, focusField });
         novalidate
         @submit.prevent="onSubmit"
       >
+        <p class="auth-required-note">{{ copy.auth.requiredNote }}</p>
         <BaseInput
           ref="emailRef"
           v-model="email"
@@ -119,9 +126,10 @@ defineExpose({ focusFormError, focusSent, focusField });
           required
           :placeholder="copy.auth.emailPlaceholder"
           :error="emailFieldError"
-          :disabled="submitting"
+          :readonly="submitting"
           test-id="forgot-password-email"
           @update:model-value="onEmailInput"
+          @blur="onEmailBlur"
         />
         <BaseButton
           type="submit"

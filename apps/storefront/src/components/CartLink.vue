@@ -11,14 +11,22 @@ import { messages, type Locale } from "../i18n/messages";
  * badge itself is decorative for assistive tech so the count is never
  * announced twice. The badge shows 0 too: a stable, testable counter.
  */
-const props = defineProps<{ locale: Locale; count: number }>();
+const props = withDefaults(defineProps<{ locale: Locale; count: number; current?: boolean }>(), {
+  current: false,
+});
 
 const copy = computed(() => messages[props.locale]);
 const label = computed(() => copy.value.header.cartLinkLabel(props.count));
 </script>
 
 <template>
-  <RouterLink class="cart-link" to="/cart" :aria-label="label" data-testid="header-cart">
+  <RouterLink
+    class="cart-link"
+    to="/cart"
+    :aria-label="label"
+    :aria-current="current ? 'page' : undefined"
+    data-testid="header-cart"
+  >
     <svg
       class="cart-link__icon"
       width="20"

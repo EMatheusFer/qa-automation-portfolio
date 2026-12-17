@@ -80,7 +80,13 @@ function money(cents: number): string {
         <address class="order-details__address" data-testid="order-shipping-address">
           {{ order.shippingAddress.fullName }}<br />
           {{ order.shippingAddress.addressLine }}<br />
-          {{ order.shippingAddress.city }}, {{ order.shippingAddress.state }}
+          <template v-if="order.shippingAddress.addressLine2">
+            {{ order.shippingAddress.addressLine2 }}<br />
+          </template>
+          {{ order.shippingAddress.city
+          }}<template v-if="order.shippingAddress.state">
+            , {{ order.shippingAddress.state }}</template
+          >
           {{ order.shippingAddress.postalCode }}<br />
           {{ order.shippingAddress.country }}
         </address>
@@ -98,7 +104,7 @@ function money(cents: number): string {
 <style scoped>
 .order-details {
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-6);
   padding: var(--space-6);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);

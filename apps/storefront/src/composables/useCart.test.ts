@@ -4,7 +4,13 @@ import type { SessionStatus, SessionStore } from "../auth/useSession";
 import type { CatalogApi } from "../catalog/catalogApi";
 import { demoProducts } from "../catalog/demoCatalog";
 import type { CartApi } from "../cart/cartApi";
-import { GUEST_CART_STORAGE_KEY, resolveLine, type GuestCartItem } from "../cart/cartLogic";
+import {
+  GUEST_CART_STORAGE_KEY,
+  isCheckoutBlocked,
+  resolveLine,
+  type CartLine,
+  type GuestCartItem,
+} from "../cart/cartLogic";
 import { createCartStore, type CartStorage } from "./useCart";
 
 const headphones = demoProducts.find((p) => p.id === "prod_headphones")!;
@@ -61,6 +67,7 @@ describe("cart store", () => {
       add: vi.fn(),
       setQuantity: vi.fn(),
       remove: vi.fn(),
+      restore: vi.fn(),
       merge: vi.fn(),
     } as unknown as CartApi;
     const store = createCartStore({ api, catalog: fakeCatalog(), storage });
@@ -81,6 +88,60 @@ describe("cart store", () => {
       availability: "available",
       lineTotalCents: 25998,
     });
+  });
+
+  it("marks a line out of stock when stock hits zero after it entered the cart", async () => {
+    const { storage } = memoryStorage();
+    const api = {
+      get: vi.fn(),
+      add: vi.fn(),
+      setQuantity: vi.fn(),
+      remove: vi.fn(),
+      restore: vi.fn(),
+      merge: vi.fn(),
+    } as unknown as CartApi;
+    // The catalog snapshot changes under the cart: stock 24, then 0.
+    let currentStock = headphones.stock;
+    const catalog: CatalogApi = {
+      list: vi.fn(async () => {
+        throw new Error("unused");
+      }),
+      get: vi.fn(async () => ({ ...headphones, stock: currentStock })),
+    };
+    const store = createCartStore({ api, catalog, storage });
+    store.init(fakeSession("anonymous"));
+    await settle();
+    await store.add(headphones, 2);
+    expect(store.lines.value[0]?.availability).toBe("available");
+    expect(store.totals.value).toEqual({
+      subtotalCents: 25998,
+      totalQuantity: 2,
+      availableQuantity: 2,
+      unavailableQuantity: 0,
+      unavailableCount: 0,
+    });
+
+    currentStock = 0;
+    await store.refresh();
+    await settle();
+    expect(store.lines.value[0]).toMatchObject({
+      productId: "prod_headphones",
+      quantity: 2,
+      stock: 0,
+      availability: "out-of-stock",
+      lineTotalCents: 0,
+    });
+    // Still counted in the header/summary quantity, out of the
+    // subtotal, and checkout is blocked until it is removed.
+    expect(store.count.value).toBe(2);
+    expect(store.totals.value).toEqual({
+      subtotalCents: 0,
+      totalQuantity: 2,
+      availableQuantity: 0,
+      unavailableQuantity: 2,
+      unavailableCount: 1,
+    });
+    expect(isCheckoutBlocked(store.lines.value)).toBe(true);
   });
 
   it("merges the guest cart at sign-in and clears local storage only on success", async () => {
@@ -145,6 +206,7 @@ describe("cart store", () => {
       add: vi.fn(),
       setQuantity: vi.fn(),
       remove: vi.fn(),
+      restore: vi.fn(),
       merge: vi.fn(),
     } as unknown as CartApi;
     const session = fakeSession("authenticated");
@@ -157,4 +219,105 @@ describe("cart store", () => {
     expect(store.mode.value).toBe("guest");
     expect(store.lines.value).toEqual([]);
   });
+
+  // Undo must put an unavailable line back exactly as removed, in
+  // both carts: out of stock, above stock (quantity preserved, not
+  // capped) and product gone.
+  const unavailableLines: CartLine[] = [
+    {
+      productId: "prod_smart_ring",
+      slug: "lumen-smart-ring",
+      name: { en: "Lumen Smart Ring", "pt-BR": "Anel inteligente Lumen" },
+      priceCents: 29999,
+      currency: "USD",
+      quantity: 2,
+      stock: 0,
+      availability: "out-of-stock",
+      lineTotalCents: 0,
+    },
+    {
+      productId: "prod_trail_speaker",
+      slug: "trail-waterproof-speaker",
+      name: { en: "Trail Waterproof Speaker", "pt-BR": "Caixa de som à prova d'água Trail" },
+      priceCents: 6999,
+      currency: "USD",
+      quantity: 5,
+      stock: 3,
+      availability: "insufficient-stock",
+      lineTotalCents: 0,
+    },
+    {
+      productId: "prod_deleted",
+      slug: "gone-product",
+      name: null,
+      priceCents: null,
+      currency: "USD",
+      quantity: 4,
+      stock: 0,
+      availability: "not-found",
+      lineTotalCents: 0,
+    },
+  ];
+
+  for (const line of unavailableLines) {
+    it(`undoes removal of a ${line.availability} account line via restore, never add`, async () => {
+      const { storage } = memoryStorage();
+      const api = {
+        get: vi.fn(async () => [line]),
+        add: vi.fn(async () => {
+          throw new Error("add must not be used for undo");
+        }),
+        setQuantity: vi.fn(),
+        remove: vi.fn(async () => []),
+        restore: vi.fn(async () => [line]),
+        merge: vi.fn(),
+      } as unknown as CartApi;
+      const store = createCartStore({ api, catalog: fakeCatalog(), storage });
+      store.init(fakeSession("authenticated"));
+      await settle();
+      await store.remove(line);
+      expect(store.lines.value).toEqual([]);
+      await store.restore(line);
+      expect(api.restore).toHaveBeenCalledWith(line.productId, line.quantity);
+      expect(api.add).not.toHaveBeenCalled();
+      expect(store.lines.value).toEqual([line]);
+      expect(store.operationFailed.value).toBe(false);
+    });
+
+    it(`undoes removal of a ${line.availability} guest line with its quantity preserved`, async () => {
+      const guestItem = {
+        productId: line.productId,
+        slug: line.slug ?? line.productId,
+        quantity: line.quantity,
+      };
+      const { storage, map } = memoryStorage([guestItem]);
+      const api = {
+        get: vi.fn(),
+        add: vi.fn(),
+        setQuantity: vi.fn(),
+        remove: vi.fn(),
+        restore: vi.fn(),
+        merge: vi.fn(),
+      } as unknown as CartApi;
+      const store = createCartStore({ api, catalog: fakeCatalog(), storage });
+      store.init(fakeSession("anonymous"));
+      await settle();
+      expect(store.lines.value[0]).toMatchObject({
+        productId: line.productId,
+        quantity: line.quantity,
+        availability: line.availability,
+      });
+      const removed = store.lines.value[0]!;
+      await store.remove(removed);
+      expect(store.lines.value).toEqual([]);
+      await store.restore(removed);
+      expect(store.lines.value[0]).toMatchObject({
+        productId: line.productId,
+        quantity: line.quantity,
+        availability: line.availability,
+        lineTotalCents: 0,
+      });
+      expect(JSON.parse(map.get(GUEST_CART_STORAGE_KEY)!)).toEqual([guestItem]);
+    });
+  }
 });

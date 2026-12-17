@@ -29,3 +29,8 @@ export const FlatShippingWithHint: Story = {
   args: { lines: [resolveLine({ productId: band.id, slug: band.slug, quantity: 1 }, band)] },
 };
 export const Portuguese: Story = { args: { locale: "pt-BR" } };
+export const MobileCollapsed: Story = { globals: { viewport: { value: "mobile" } } };
+export const PortugueseMobile: Story = {
+  args: { locale: "pt-BR" },
+  globals: { viewport: { value: "mobile" } },
+};

@@ -3,6 +3,7 @@ import { demoProducts } from "../catalog/demoCatalog";
 import {
   addGuestItem,
   cartTotals,
+  isCheckoutBlocked,
   parseGuestCart,
   resolveLine,
   setGuestQuantity,
@@ -33,11 +34,28 @@ describe("guest cart logic", () => {
       resolveLine({ productId: "prod_gone", slug: "gone", quantity: 3 }, undefined),
     ];
     expect(lines.map((l) => l.availability)).toEqual(["available", "out-of-stock", "not-found"]);
+    // totalQuantity counts unavailable units too: the header badge
+    // and the summary "N items" show the same number.
     expect(cartTotals(lines)).toEqual({
       subtotalCents: 25998,
       totalQuantity: 6,
+      availableQuantity: 2,
+      unavailableQuantity: 4,
       unavailableCount: 2,
     });
+    expect(isCheckoutBlocked(lines)).toBe(true);
+    expect(isCheckoutBlocked([lines[0]!])).toBe(false);
+    expect(isCheckoutBlocked([])).toBe(false);
+  });
+
+  it("resolves insufficient stock when quantity passes the current stock", () => {
+    const scarce = { ...headphones, stock: 3 };
+    const line = resolveLine(
+      { productId: headphones.id, slug: headphones.slug, quantity: 5 },
+      scarce,
+    );
+    expect(line).toMatchObject({ availability: "insufficient-stock", stock: 3, lineTotalCents: 0 });
+    expect(isCheckoutBlocked([line])).toBe(true);
   });
 
   it("parses persisted carts defensively", () => {

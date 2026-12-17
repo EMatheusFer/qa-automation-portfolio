@@ -120,3 +120,12 @@ export const MobileMenuOpen: Story = {
     await expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
   },
 };
+export const CatalogCurrent: Story = { args: { currentPath: "/catalog" } };
+export const CartCurrent: Story = { args: { currentPath: "/cart", cartCount: 2 } };
+export const CheckoutCompact: Story = {
+  args: { currentPath: "/checkout", compact: true, cartCount: 2 },
+};
+export const CheckoutCompactMobile: Story = {
+  args: { currentPath: "/checkout", compact: true, cartCount: 2 },
+  globals: { viewport: { value: "mobile" } },
+};

@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   firstInvalidField,
+  formatCardExpiry,
+  formatCardNumber,
+  isStateRequired,
   isValidCardNumber,
   parseCardExpiry,
   toCheckoutPayload,
   validateCheckout,
+  validateCheckoutField,
   type CheckoutValues,
 } from "./validation";
 
@@ -14,6 +18,7 @@ const VALID: CheckoutValues = {
   fullName: "Matheus Ferreira",
   email: "matheus@example.com",
   addressLine: "Rua das Flores, 123",
+  addressLine2: "",
   city: "Teresópolis",
   state: "RJ",
   postalCode: "25960-000",
@@ -80,5 +85,38 @@ describe("checkout validation", () => {
     });
     expect(JSON.stringify(payload)).not.toContain("4242424242424242");
     expect(payload.shippingAddress.country).toBe("BR");
+    expect(payload.shippingAddress).not.toHaveProperty("addressLine2");
+  });
+
+  it("formats card number in groups of four and expiry as MM/YY while typing", () => {
+    expect(formatCardNumber("4242424242424242")).toBe("4242 4242 4242 4242");
+    expect(formatCardNumber("4242-42")).toBe("4242 42");
+    expect(formatCardExpiry("1")).toBe("1");
+    expect(formatCardExpiry("12")).toBe("12/");
+    expect(formatCardExpiry("123")).toBe("12/3");
+    expect(formatCardExpiry("1230")).toBe("12/30");
+    expect(formatCardExpiry("3")).toBe("03/");
+    expect(formatCardExpiry("12/30")).toBe("12/30");
+  });
+
+  it("makes state optional only where it is not part of the postal address", () => {
+    expect(isStateRequired("US")).toBe(true);
+    expect(isStateRequired("BR")).toBe(true);
+    expect(isStateRequired("PT")).toBe(false);
+    expect(isStateRequired("GB")).toBe(false);
+    const pt = { ...VALID, country: "PT", state: "" };
+    expect(validateCheckout(pt, NOW)).toEqual({});
+    expect(validateCheckout({ ...VALID, country: "US", state: "" }, NOW).state).toBe("required");
+  });
+
+  it("keeps the optional address line out of errors and into the payload when filled", () => {
+    expect(validateCheckoutField(VALID, "addressLine2", NOW)).toBeUndefined();
+    const payload = toCheckoutPayload({ ...VALID, addressLine2: "  Apto 42 " });
+    expect(payload.shippingAddress.addressLine2).toBe("Apto 42");
+  });
+
+  it("validates a single field in context for blur validation", () => {
+    expect(validateCheckoutField({ ...VALID, email: "nope" }, "email", NOW)).toBe("emailInvalid");
+    expect(validateCheckoutField(VALID, "email", NOW)).toBeUndefined();
   });
 });
