@@ -83,6 +83,9 @@ const isAuthenticated = computed(
         <ThemeToggle :theme="theme" :locale="locale" @toggle="emit('toggle-theme')" />
 
         <nav class="app-header__account" :aria-label="copy.header.mainNav">
+          <RouterLink class="app-header__link" to="/catalog" data-testid="header-catalog">
+            {{ copy.header.catalog }}
+          </RouterLink>
           <span
             v-if="sessionStatus === 'loading'"
             class="app-header__checking"

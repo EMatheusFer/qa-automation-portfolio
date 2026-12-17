@@ -93,6 +93,17 @@ describe("store router guard", () => {
     expect(router.currentRoute.value.path).toBe("/");
   });
 
+  it("opens the catalog to visitors, query string included", async () => {
+    const router = routerWithMe(vi.fn(async () => null));
+    await router.push("/catalog?search=luminaria&category=home&page=2");
+    expect(router.currentRoute.value.name).toBe("catalog");
+    expect(router.currentRoute.value.query).toEqual({
+      search: "luminaria",
+      category: "home",
+      page: "2",
+    });
+  });
+
   it("resolves unknown paths to the not-found page", async () => {
     const router = routerWithMe(vi.fn(async () => null));
     await router.push("/does-not-exist");

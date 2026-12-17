@@ -13,6 +13,7 @@ const props = withDefaults(
     required?: boolean;
     name?: string;
     autocomplete?: string;
+    inputMode?: "text" | "decimal" | "numeric" | "search" | "email";
     testId?: string;
   }>(),
   {
@@ -24,6 +25,7 @@ const props = withDefaults(
     required: false,
     name: undefined,
     autocomplete: undefined,
+    inputMode: undefined,
     testId: undefined,
   },
 );
@@ -65,6 +67,7 @@ defineExpose({ focus });
         :placeholder="placeholder"
         :name="name"
         :autocomplete="autocomplete"
+        :inputmode="inputMode"
         :disabled="disabled"
         :required="required"
         :aria-invalid="error ? true : undefined"

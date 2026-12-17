@@ -4,6 +4,7 @@ import { safeRedirectPath } from "./auth/redirect";
 import { useSession, type SessionStore } from "./auth/useSession";
 import type { Messages } from "./i18n/messages";
 import AccountView from "./views/AccountView.vue";
+import CatalogView from "./views/CatalogView.vue";
 import ForgotPasswordView from "./views/ForgotPasswordView.vue";
 import HomeView from "./views/HomeView.vue";
 import LoginView from "./views/LoginView.vue";
@@ -47,6 +48,12 @@ export function createStoreRouter(
     history,
     routes: [
       { path: "/", name: "home", component: HomeView, meta: { titleKey: "home" } },
+      {
+        path: "/catalog",
+        name: "catalog",
+        component: CatalogView,
+        meta: { titleKey: "catalog" },
+      },
       {
         path: "/login",
         name: "login",

@@ -79,7 +79,7 @@ async function retry() {
           <dd data-testid="account-member-since">{{ memberSince }}</dd>
         </div>
       </dl>
-      <RouterLink class="account__continue" to="/" data-testid="account-continue-shopping">
+      <RouterLink class="account__continue" to="/catalog" data-testid="account-continue-shopping">
         {{ copy.account.continueShopping }}
       </RouterLink>
     </section>

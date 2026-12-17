@@ -1,48 +1,61 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import BaseInput from "../components/BaseInput.vue";
+import { RouterLink } from "vue-router";
+import { catalogApi, type CatalogProduct } from "../catalog/catalogApi";
+import { DEFAULT_CATALOG_PARAMS } from "../catalog/catalogQuery";
+import { categoryLabels, loadCatalogPage, type CatalogSource } from "../catalog/demoCatalog";
+import BaseButton from "../components/BaseButton.vue";
+import CatalogSkeleton from "../components/CatalogSkeleton.vue";
+import FormAlert from "../components/FormAlert.vue";
 import ProductCard, { type ProductCardProduct } from "../components/ProductCard.vue";
 import { useCart } from "../composables/useCart";
 import { useLocale } from "../composables/useLocale";
-import {
-  categoryLabels,
-  loadProducts,
-  productMatchesSearch,
-  type CatalogProduct,
-  type CatalogSource,
-} from "../data/products";
 
+/**
+ * Storefront home: the featured first page of the catalog plus the way
+ * into the full catalog (`/catalog`), where search, filters, sorting
+ * and pagination live. Same data rules as the catalog: API first, demo
+ * fallback only when the API cannot be reached (and labelled as such),
+ * honest error with retry when the server answers with a failure.
+ */
 const { locale, copy } = useLocale();
 const { add: addToCart } = useCart();
-const search = ref("");
-const catalog = ref<CatalogProduct[]>([]);
-const catalogSource = ref<CatalogSource | "loading">("loading");
+
+type HomeStatus = "loading" | "ready" | "error";
+const status = ref<HomeStatus>("loading");
+const featured = ref<CatalogProduct[]>([]);
+const source = ref<CatalogSource>("api");
 
 const visibleProducts = computed<ProductCardProduct[]>(() =>
-  catalog.value
-    .filter((product) => productMatchesSearch(product, search.value))
-    .map((product) => ({
-      id: product.id,
-      name: product.name[locale.value],
-      description: product.description[locale.value],
-      category: categoryLabels[product.category][locale.value],
-      priceCents: product.priceCents,
-      currency: product.currency,
-      stock: product.stock,
-      rating: product.rating,
-    })),
+  featured.value.map((product) => ({
+    id: product.id,
+    name: product.name[locale.value],
+    description: product.description[locale.value],
+    category: categoryLabels[product.category][locale.value],
+    priceCents: product.priceCents,
+    currency: product.currency,
+    stock: product.stock,
+    rating: product.rating,
+  })),
 );
 
-const sourceLabel = computed(() => {
-  if (catalogSource.value === "loading") return copy.value.home.loading;
-  return catalogSource.value === "api" ? copy.value.home.sourceApi : copy.value.home.sourceDemo;
-});
+const sourceLabel = computed(() =>
+  source.value === "api" ? copy.value.home.sourceApi : copy.value.home.sourceDemo,
+);
 
-onMounted(async () => {
-  const result = await loadProducts();
-  catalog.value = result.products;
-  catalogSource.value = result.source;
-});
+async function load(): Promise<void> {
+  status.value = "loading";
+  try {
+    const result = await loadCatalogPage(catalogApi, DEFAULT_CATALOG_PARAMS, locale.value);
+    featured.value = result.page.products;
+    source.value = result.source;
+    status.value = "ready";
+  } catch {
+    status.value = "error";
+  }
+}
+
+onMounted(load);
 </script>
 
 <template>
@@ -50,38 +63,39 @@ onMounted(async () => {
     <section class="home__intro">
       <h1 tabindex="-1" data-testid="home-title">{{ copy.home.heading }}</h1>
       <p>{{ copy.home.intro }}</p>
+      <RouterLink class="home__browse" to="/catalog" data-testid="home-browse-catalog">
+        {{ copy.home.browseCatalog }}
+      </RouterLink>
     </section>
 
-    <div class="home__toolbar">
-      <BaseInput
-        v-model="search"
-        :label="copy.home.searchLabel"
-        type="search"
-        :placeholder="copy.home.searchPlaceholder"
-        test-id="product-search"
-      />
-      <div class="home__meta">
-        <p class="home__results" data-testid="results-count" aria-live="polite">
-          {{ copy.home.results(visibleProducts.length) }}
-        </p>
-        <p class="home__source" data-testid="catalog-source" :data-source="catalogSource">
-          {{ sourceLabel }}
-        </p>
-      </div>
+    <p
+      v-if="status === 'ready'"
+      class="home__source"
+      data-testid="catalog-source"
+      :data-source="source"
+    >
+      {{ sourceLabel }}
+    </p>
+
+    <CatalogSkeleton
+      v-if="status === 'loading'"
+      :label="copy.home.loading"
+      test-id="home-loading"
+    />
+
+    <div v-else-if="status === 'error'" class="home__error" data-testid="home-error">
+      <FormAlert variant="danger" :title="copy.home.errorTitle" test-id="home-error-alert">
+        {{ copy.home.errorText }}
+      </FormAlert>
+      <BaseButton test-id="home-retry" @click="load">{{ copy.home.retry }}</BaseButton>
     </div>
 
-    <section v-if="visibleProducts.length" class="home__grid" data-testid="product-grid">
-      <ProductCard
-        v-for="product in visibleProducts"
-        :key="product.id"
-        :product="product"
-        :locale="locale"
-        @add-to-cart="addToCart"
-      />
-    </section>
-    <p v-else-if="catalogSource !== 'loading'" class="home__empty" data-testid="empty-state">
-      {{ copy.home.empty }}
-    </p>
+    <ul v-else-if="visibleProducts.length" class="home__grid" data-testid="product-grid">
+      <li v-for="product in visibleProducts" :key="product.id">
+        <ProductCard :product="product" :locale="locale" @add-to-cart="addToCart" />
+      </li>
+    </ul>
+    <p v-else class="home__empty" data-testid="empty-state">{{ copy.home.empty }}</p>
   </div>
 </template>
 
@@ -98,30 +112,31 @@ onMounted(async () => {
   letter-spacing: -0.02em;
 }
 .home__intro p {
-  margin: 0;
+  margin: 0 0 var(--space-4);
   max-width: 42rem;
   color: var(--color-text-muted);
 }
-.home__toolbar {
-  display: grid;
-  grid-template-columns: minmax(16rem, 26rem) auto;
-  align-items: end;
-  justify-content: space-between;
-  gap: var(--space-4);
-  margin: var(--space-8) 0 var(--space-6);
-}
-.home__meta {
-  display: grid;
-  gap: var(--space-1);
-  justify-items: end;
-}
-.home__results {
-  margin: 0;
+.home__browse {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   font-size: var(--text-sm);
-  color: var(--color-text-muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+.home__browse:hover {
+  background: var(--color-primary-hover);
+}
+.home__browse:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
 }
 .home__source {
-  margin: 0;
+  margin: var(--space-6) 0 var(--space-4);
   font-size: var(--text-xs);
   color: var(--color-text-muted);
 }
@@ -129,19 +144,29 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
   gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home__grid > li {
+  display: grid;
+}
+.home__error {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+  margin-top: var(--space-6);
 }
 .home__empty {
+  margin-top: var(--space-6);
   padding: var(--space-12) var(--space-4);
   text-align: center;
-  border: 1px dashed var(--color-border);
+  border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-lg);
   color: var(--color-text-muted);
   background: var(--color-surface);
 }
 @media (max-width: 40rem) {
-  .home__toolbar {
-    grid-template-columns: 1fr;
-  }
   .home__intro h1 {
     font-size: var(--text-3xl);
   }

@@ -18,7 +18,7 @@ describe("catalog API", () => {
 
     const products = await app.inject({ method: "GET", url: "/api/products" });
     expect(products.statusCode).toBe(200);
-    expect(products.json().meta.total).toBe(8);
+    expect(products.json().meta.total).toBe(24);
     expect(products.json().data[0]).toMatchObject({
       slug: "aurora-wireless-headphones",
       currency: "USD",
@@ -35,8 +35,12 @@ describe("catalog API", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json().data.map((product: { slug: string }) => product.slug)).toEqual([
+      "trail-waterproof-speaker",
       "orbit-smart-speaker",
+      "voyage-noise-cancelling-earbuds",
       "aurora-wireless-headphones",
+      "sonata-bookshelf-speakers",
+      "meridian-turntable",
     ]);
   });
 
@@ -64,7 +68,7 @@ describe("catalog API", () => {
       url: "/api/test/reset",
       payload: { scenario: "default" },
     });
-    expect(reset.json().data.products).toHaveLength(8);
+    expect(reset.json().data.products).toHaveLength(24);
     expect(reset.json().data.products[0].stock).toBeGreaterThan(0);
   });
 
@@ -85,7 +89,7 @@ describe("catalog API", () => {
       headers: { "x-test-run-id": "worker-a" },
     });
     expect(valid.statusCode).toBe(200);
-    expect(valid.json().meta.total).toBe(8);
+    expect(valid.json().meta.total).toBe(24);
     expect(valid.headers["x-test-run-id"]).toBeUndefined();
 
     // Invalid header: ignored too — no 400 on a public route in production.
@@ -95,7 +99,7 @@ describe("catalog API", () => {
       headers: { "x-test-run-id": "../evil namespace!" },
     });
     expect(invalid.statusCode).toBe(200);
-    expect(invalid.json().meta.total).toBe(8);
+    expect(invalid.json().meta.total).toBe(24);
     expect(invalid.headers["x-test-run-id"]).toBeUndefined();
 
     // Same for the detail route.
@@ -123,11 +127,11 @@ describe("catalog API", () => {
     expect(listA.json().meta.total).toBe(0);
 
     const listB = await app.inject({ method: "GET", url: "/api/products", headers: workerB });
-    expect(listB.json().meta.total).toBe(8);
+    expect(listB.json().meta.total).toBe(24);
 
     // The default namespace (no header) is untouched by both workers.
     const listDefault = await app.inject({ method: "GET", url: "/api/products" });
-    expect(listDefault.json().meta.total).toBe(8);
+    expect(listDefault.json().meta.total).toBe(24);
     expect(listDefault.headers["x-test-run-id"]).toBe("default");
 
     // Seeding one namespace does not leak into the other.
