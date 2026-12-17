@@ -23,7 +23,7 @@ import { clampQuantity } from "../product/productDetail";
 const route = useRoute();
 const router = useRouter();
 const { locale, copy } = useLocale();
-const { add: addToCart } = useCart();
+const cart = useCart();
 
 type ProductStatus = "loading" | "ready" | "not-found" | "error";
 const status = ref<ProductStatus>("loading");
@@ -98,12 +98,16 @@ async function load(): Promise<void> {
   }
 }
 
-function onAddToCart(amount: number): void {
-  if (!detail.value) return;
+async function onAddToCart(amount: number): Promise<void> {
+  if (!detail.value || !product.value) return;
   const units = clampQuantity(amount, detail.value.stock);
   if (units <= 0) return;
-  addToCart(units);
-  addedMessage.value = copy.value.product.added(units, detail.value.name);
+  try {
+    await cart.add(product.value, units);
+    addedMessage.value = copy.value.product.added(units, detail.value.name);
+  } catch {
+    addedMessage.value = copy.value.cart.addError;
+  }
 }
 
 watch(slug, load, { immediate: true });

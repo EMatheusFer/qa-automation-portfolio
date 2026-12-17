@@ -19,7 +19,7 @@ import { useLocale } from "../composables/useLocale";
  * honest error with retry when the server answers with a failure.
  */
 const { locale, copy } = useLocale();
-const { add: addToCart } = useCart();
+const cart = useCart();
 
 type HomeStatus = "loading" | "ready" | "error";
 const status = ref<HomeStatus>("loading");
@@ -54,6 +54,11 @@ async function load(): Promise<void> {
   } catch {
     status.value = "error";
   }
+}
+
+function onAddToCart(productId: string): void {
+  const product = featured.value.find((candidate) => candidate.id === productId);
+  if (product) void cart.add(product, 1).catch(() => undefined);
 }
 
 onMounted(load);
@@ -93,7 +98,7 @@ onMounted(load);
 
     <ul v-else-if="visibleProducts.length" class="home__grid" data-testid="product-grid">
       <li v-for="product in visibleProducts" :key="product.id">
-        <ProductCard :product="product" :locale="locale" @add-to-cart="() => addToCart(1)" />
+        <ProductCard :product="product" :locale="locale" @add-to-cart="onAddToCart" />
       </li>
     </ul>
     <p v-else class="home__empty" data-testid="empty-state">{{ copy.home.empty }}</p>

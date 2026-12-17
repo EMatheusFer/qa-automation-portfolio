@@ -9,6 +9,7 @@ End-to-end test automation portfolio by **Matheus** ([@EMatheusFer](https://gith
 - **Design system and Storybook** — monochrome grayscale identity, light and dark themes from day one, design tokens as the single source of truth, WCAG 2.2 AA rules, and an axe-core accessibility panel for manual checks on each story (automated a11y checks in CI are planned, see below). Rules live in [docs/design-system.md](docs/design-system.md).
 - **Storefront (Vue 3 + TypeScript + Vue Router)** — bilingual EN/PT-BR home with featured products and a full catalog page (`/catalog`): accent-insensitive search in both languages (debounced and submittable), category filter, price range, sorting (relevance, name, price, rating), accessible pagination, result counts announced with `aria-live`, clear filters, and loading/empty/error states with retry. Every catalog state lives in the URL (`/catalog?search=luminaria&category=home&sort=price-asc&page=2`), so it is shareable and directly testable; light/dark themes and stable, unique `data-testid` selectors throughout (for example `add-to-cart-prod_headphones`, `pagination-page-2`). The catalog consumes the API; only when the API cannot be reached at all does it fall back to the documented demo catalog that mirrors the API seed — labelled as demo, with a retry — while an HTTP error shows an honest error state instead of masking a broken API.
 - **Product page** — `/products/:slug` with breadcrumb (home / catalog / category / product), localized name and description, rating, price, exact stock state (in stock with unit count, low stock naming the remaining units, out of stock marked unavailable with both controls disabled) and a quantity selector bounded by stock, in EN/PT-BR and light/dark. Product names on the home and catalog cards link to it. Same data honesty as the catalog: API first (`GET /api/products/:idOrSlug`), labelled demo fallback only when the API cannot be reached, a real `404` shows the not-found state, and other HTTP errors show an error with retry. Adding announces the result with `aria-live`; the document title follows the product name and locale.
+- **Cart** — visitors fill the cart without signing in: guest items persist in `localStorage` (ids/slug/quantity only) and resolve against the catalog for the current price and stock. The cart page (`/cart`) changes quantities (bounded by stock), removes items and shows the subtotal of available lines; out-of-stock, insufficient-stock and removed products stay visible, marked unavailable and excluded from the subtotal — never silently dropped or charged. At sign-in the guest cart merges into the account cart (equal items sum capped at stock, unavailable items kept, current price always) and the local copy is cleared only after a successful merge. Sign-out returns to the empty guest cart so an account cart never leaks to the next visitor. EN/PT-BR, light/dark, unique slug-based `data-testid`s per line (`cart-remove-<slug>`).
 - **Authentication screens** — register, sign in (with "remember me"), forgot/reset password and a protected "My account" page, in EN/PT-BR and light/dark, talking to the real auth API with the httpOnly session cookie (`credentials: "include"`). There is deliberately **no demo fallback for auth**: if the API is down, the screens show an honest connection error instead of simulating a login. The header reflects `GET /api/auth/me`, visitors sent to sign in return to the page they asked for through an open-redirect-safe `redirect` parameter, duplicate emails error on the email field, login errors stay generic, and the lockout message uses the API's `Retry-After`. Form errors sit next to their field in text (never color alone), focus moves to the first error, and every new component and form state is in Storybook in the same PR.
 - **Catalog API (Node.js + TypeScript + Fastify)** — deterministic 24-product seed (six per category) with product list/detail, tokenized accent-insensitive search across EN/PT names, descriptions and category labels, category and price-range filters, deterministic sorting (relevance, name per locale, price, rating — all with slug tie-breaks) and pagination metadata, plus test-only seed/reset/purge (including purge of a single product by id) for automation. Query parameters are validated strictly with Zod: unknown, repeated or malformed values answer the standard `400` shape. Parallel test workers are isolated by the `x-test-run-id` header, so one worker's purge never leaks into another worker's catalog. Contract below.
 - **Authentication API** — registration (active immediately, signed in on sign-up), login/logout, "who am I", login lockout and password reset, with an httpOnly session cookie and scrypt password hashing (Node built-ins, no extra dependency). Users, sessions and reset tokens are isolated per `x-test-run-id` namespace like the catalog, with test-only user seed/purge-by-id endpoints. State is in-memory and reset tokens have no email delivery yet — see the limitations under the contract below.
@@ -16,7 +17,7 @@ End-to-end test automation portfolio by **Matheus** ([@EMatheusFer](https://gith
 
 ## Planned
 
-- Remaining e-commerce flows: cart (including merging a visitor cart into the account cart at sign-in), checkout with form validation, orders, and an admin area.
+- Remaining e-commerce flows: checkout with form validation, orders, and an admin area.
 - Email delivery for password reset tokens, and database persistence for users and sessions (today the state is in-memory and reset tokens are only retrievable through the test API — see limitations below).
 - **Cypress suite (JavaScript)** and **Playwright suite (TypeScript)** covering the same user journeys, UI and API, so the two approaches can be compared side by side: endpoint capture, seed/purge through requests, network simulation, parallelism with data isolation, and failure artifacts (screenshots, videos, traces).
 - Automated Storybook accessibility tests with `@storybook/addon-vitest`, so axe-core violations fail CI instead of only appearing in the manual a11y panel.
@@ -60,7 +61,8 @@ qa-automation-portfolio/
 - [x] CI: lint, format check, typecheck, tests, builds, Storybook build
 - [ ] Email delivery for password recovery and database-backed auth state
 - [x] Product page: breadcrumb, quantity bounded by stock, exact stock states, demo fallback labelled
-- [ ] Remaining store flows (cart, checkout, orders, admin)
+- [x] Cart: guest persistence, account cart API, merge at sign-in capped at stock, unavailable lines excluded from totals
+- [ ] Remaining store flows (checkout, orders, admin)
 - [ ] Cypress suite (JS) with page objects and API tests
 - [ ] Playwright suite (TS) with fixtures and API tests
 - [ ] CI running both E2E suites with failure artifacts
@@ -90,7 +92,7 @@ npm run build-storybook
 | ------------------- | ----------------------- | --------------------------------------------------------------- |
 | `VITE_API_BASE_URL` | `http://127.0.0.1:3333` | API base URL baked in at build time (catalog and auth share it) |
 
-Routes: `/` (home with featured products), `/catalog` (full catalog; state in the query string, e.g. `/catalog?category=audio&sort=price-asc&page=2`), `/products/:slug` (product page), `/register`, `/login`, `/forgot-password`, `/reset-password?token=...` and the protected `/account`. The router uses history mode, so any static host must serve `index.html` as the fallback for unknown paths (the Vite dev/preview servers already do).
+Routes: `/` (home with featured products), `/catalog` (full catalog; state in the query string, e.g. `/catalog?category=audio&sort=price-asc&page=2`), `/products/:slug` (product page), `/cart`, `/register`, `/login`, `/forgot-password`, `/reset-password?token=...` and the protected `/account`. The router uses history mode, so any static host must serve `index.html` as the fallback for unknown paths (the Vite dev/preview servers already do).
 
 ### API configuration
 
@@ -138,6 +140,20 @@ Session lifetime: without `rememberMe` (and on registration) the cookie is a bro
 Login lockout: 5 consecutive failures lock further attempts for 15 minutes (`429`, even with the correct password); a successful login before the limit resets the counter. Unknown emails lock identically, so the lockout cannot be used to enumerate registered emails. Attempts still being verified count toward the limit, so a parallel burst of wrong passwords gets at most five `401` answers and `429` with `Retry-After` for the excess instead of bypassing the lock.
 
 Test-only endpoints (test API enabled, never in production): `POST /api/test/seed`, `POST /api/test/reset` (also clears the namespace's users/sessions/tokens), `DELETE /api/test/purge` (catalog only), `DELETE /api/test/products/:id` (purge exactly that product from the namespace, idempotent `204`), `POST /api/test/users` (seed a user without a session, `201`), `DELETE /api/test/users/:id` (purge exactly that user and their sessions/tokens, idempotent `204`), and `POST /api/test/password-reset-token` with `{ email }` returning the reset token (`404` when none). That token is only ever exposed through this endpoint.
+
+### Cart API
+
+Account carts require the session cookie (`401` otherwise) and store only `{ productId, quantity }` per line: name, price and stock are resolved from the catalog on every read, so the price is always current and a sold-out or removed product resolves as `availability: "out-of-stock" | "insufficient-stock" | "not-found"` with `lineTotalCents: 0`, excluded from `subtotalCents`.
+
+| Endpoint                            | Body / notes                                                                                                 | Success                  |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| `GET /api/cart`                     | The signed-in user's cart                                                                                    | `200 { data: { cart } }` |
+| `POST /api/cart/items`              | `{ productId, quantity? }` — adds units, capped at stock; `404` unknown product, `409 OUT_OF_STOCK`          | `200 { data: { cart } }` |
+| `PUT /api/cart/items/:productId`    | `{ quantity }` — sets the line (`0` removes); `409 INSUFFICIENT_STOCK` above stock                           | `200 { data: { cart } }` |
+| `DELETE /api/cart/items/:productId` | Idempotent removal, even if the product is gone                                                              | `200 { data: { cart } }` |
+| `POST /api/cart/merge`              | `{ items: [{ productId, quantity }] }` — guest cart at sign-in: sums capped at stock, unavailable items kept | `200 { data: { cart } }` |
+
+Carts are isolated per `x-test-run-id` namespace and per user; the test reset clears them and purging a user purges their cart.
 
 Known limitations of this slice:
 

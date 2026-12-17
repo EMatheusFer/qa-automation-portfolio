@@ -76,9 +76,10 @@ const isAuthenticated = computed(
           </button>
         </div>
 
-        <span class="app-header__cart" data-testid="cart-count">
-          {{ copy.app.cart }}: {{ cartCount }}
-        </span>
+        <RouterLink class="app-header__cart" to="/cart" data-testid="header-cart">
+          {{ copy.app.cart }}:
+          <span data-testid="cart-count">{{ cartCount }}</span>
+        </RouterLink>
 
         <ThemeToggle :theme="theme" :locale="locale" @toggle="emit('toggle-theme')" />
 
@@ -219,8 +220,23 @@ const isAuthenticated = computed(
   outline-offset: -2px;
 }
 .app-header__cart {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--touch-target-min);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
   font-size: var(--text-sm);
   font-weight: 600;
+  color: var(--color-text);
+  text-decoration: none;
+}
+.app-header__cart:hover {
+  background: var(--color-surface-elevated);
+}
+.app-header__cart:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
 }
 .app-header__account {
   display: inline-flex;

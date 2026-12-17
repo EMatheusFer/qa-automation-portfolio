@@ -27,6 +27,7 @@ const en = {
     account: "My account — QA Store",
     catalog: "Catalog — QA Store",
     product: "Product — QA Store",
+    cart: "Cart — QA Store",
     notFound: "Page not found — QA Store",
   },
   header: {
@@ -207,6 +208,42 @@ const en = {
     sourceApi: "Product loaded from the API",
     sourceDemo: "API unavailable: showing the demo catalog",
   },
+  cart: {
+    title: "Your cart",
+    subtitle: "Review your items. Prices and stock are always the current ones.",
+    emptyTitle: "Your cart is empty",
+    emptyText: "Browse the catalog and add something you like.",
+    browseCatalog: "Browse the catalog",
+    quantityLabel: (name: string) => `Quantity: ${name}`,
+    remove: "Remove",
+    removeLabel: (name: string) => `Remove ${name} from the cart`,
+    unavailable: "Unavailable",
+    outOfStockText: "Out of stock — remove it or keep it for later; it is not charged.",
+    insufficientText: (stock: number) => `Only ${stock} in stock — lower the quantity to continue.`,
+    notFoundText: "This product is no longer sold — it is not charged.",
+    unknownProduct: "Unavailable product",
+    each: "each",
+    lineTotal: "Line total",
+    subtotal: "Subtotal",
+    shippingNote: "Shipping is calculated at checkout.",
+    unavailableWarning: (count: number) =>
+      count === 1
+        ? "1 item is unavailable and is not included in the subtotal."
+        : `${count} items are unavailable and are not included in the subtotal.`,
+    checkout: "Go to checkout",
+    signInToCheckout: "Sign in to check out",
+    guestNote:
+      "You are shopping as a guest. Your cart is saved in this browser and merges into your account cart when you sign in.",
+    accountNote: "This cart is saved to your account.",
+    checkoutNextSlice: "Checkout opens in the next slice of this demo store.",
+    loading: "Loading your cart…",
+    errorTitle: "We could not sync your cart",
+    errorText: "Your items are safe in this browser. Check that the API is running and try again.",
+    retry: "Try again",
+    operationError: "That change could not be saved. Check your connection and try again.",
+    addError: "We could not add this item. Check your connection and try again.",
+    items: (count: number) => (count === 1 ? "1 item" : `${count} items`),
+  },
   notFound: {
     title: "Page not found",
     text: "The page you asked for does not exist in this store.",
@@ -233,6 +270,7 @@ const ptBR: Messages = {
     account: "Minha conta — QA Store",
     catalog: "Catálogo — QA Store",
     product: "Produto — QA Store",
+    cart: "Carrinho — QA Store",
     notFound: "Página não encontrada — QA Store",
   },
   header: {
@@ -410,6 +448,45 @@ const ptBR: Messages = {
       "Não foi possível falar com a API, então você está vendo o catálogo de demonstração. Tente de novo para carregar os dados reais.",
     sourceApi: "Produto carregado da API",
     sourceDemo: "API indisponível: exibindo catálogo de demonstração",
+  },
+  cart: {
+    title: "Seu carrinho",
+    subtitle: "Confira seus itens. Preços e estoque são sempre os atuais.",
+    emptyTitle: "Seu carrinho está vazio",
+    emptyText: "Navegue pelo catálogo e adicione algo que você goste.",
+    browseCatalog: "Ver o catálogo",
+    quantityLabel: (name: string) => `Quantidade: ${name}`,
+    remove: "Remover",
+    removeLabel: (name: string) => `Remover ${name} do carrinho`,
+    unavailable: "Indisponível",
+    outOfStockText: "Esgotado — remova ou deixe para depois; ele não é cobrado.",
+    insufficientText: (stock: number) =>
+      `Só restam ${stock} em estoque — diminua a quantidade para continuar.`,
+    notFoundText: "Este produto não é mais vendido — ele não é cobrado.",
+    unknownProduct: "Produto indisponível",
+    each: "cada",
+    lineTotal: "Total do item",
+    subtotal: "Subtotal",
+    shippingNote: "O frete é calculado no checkout.",
+    unavailableWarning: (count: number) =>
+      count === 1
+        ? "1 item está indisponível e não entra no subtotal."
+        : `${count} itens estão indisponíveis e não entram no subtotal.`,
+    checkout: "Ir para o checkout",
+    signInToCheckout: "Entrar para fechar a compra",
+    guestNote:
+      "Você está comprando como visitante. Seu carrinho fica salvo neste navegador e se funde ao carrinho da conta quando você entrar.",
+    accountNote: "Este carrinho está salvo na sua conta.",
+    checkoutNextSlice: "O checkout abre na próxima fatia desta loja de demonstração.",
+    loading: "Carregando seu carrinho…",
+    errorTitle: "Não foi possível sincronizar seu carrinho",
+    errorText:
+      "Seus itens estão seguros neste navegador. Verifique se a API está rodando e tente de novo.",
+    retry: "Tentar de novo",
+    operationError:
+      "Não foi possível salvar essa alteração. Verifique sua conexão e tente de novo.",
+    addError: "Não foi possível adicionar este item. Verifique sua conexão e tente de novo.",
+    items: (count: number) => (count === 1 ? "1 item" : `${count} itens`),
   },
   notFound: {
     title: "Página não encontrada",
