@@ -14,6 +14,10 @@ import {
 import {
   CatalogNamespaces,
   DEFAULT_TEST_RUN_ID,
+  MAX_PRICE_CENTS,
+  PRODUCT_CATEGORIES,
+  PRODUCT_SORTS,
+  queryProducts,
   type CatalogStore,
   type SeedScenario,
 } from "./catalog.js";
@@ -85,13 +89,68 @@ const seedUserBodySchema = registerBodySchema;
 
 const testResetTokenBodySchema = z.strictObject({ email: emailSchema });
 
-const productQuerySchema = z.object({
-  search: z.string().trim().max(100).optional(),
-  category: z.enum(["audio", "wearables", "home", "gaming"]).optional(),
-  sort: z.enum(["featured", "price-asc", "price-desc", "rating-desc"]).default("featured"),
-  page: z.coerce.number().int().min(1).default(1),
-  perPage: z.coerce.number().int().min(1).max(50).default(12),
-});
+/**
+ * Product list query. Strict on purpose: an unknown parameter, a repeated
+ * parameter (parsed as an array), a non-integer page or an out-of-range
+ * price is a client bug and answers the standard 400 shape instead of
+ * silently serving a different page than the one asked for. Integer
+ * parameters must be plain decimal digits — `page=1.5`, `page=1e2` and
+ * `page=` are invalid, not coerced.
+ *
+ * `pageSize` is the canonical page-size parameter; `perPage` is the
+ * original name kept as a deprecated alias. Sending both with different
+ * values is ambiguous and rejected.
+ */
+function integerParam(min: number, max: number) {
+  return z
+    .string()
+    .regex(/^(0|[1-9]\d*)$/)
+    .transform(Number)
+    .pipe(z.number().int().min(min).max(max));
+}
+
+const productQuerySchema = z
+  .strictObject({
+    // An empty/whitespace search is "no search", not an error.
+    search: z
+      .string()
+      .trim()
+      .max(100)
+      .optional()
+      .transform((value) => (value ? value : undefined)),
+    category: z.enum(PRODUCT_CATEGORIES).optional(),
+    minPriceCents: integerParam(0, MAX_PRICE_CENTS).optional(),
+    maxPriceCents: integerParam(0, MAX_PRICE_CENTS).optional(),
+    sort: z.enum(PRODUCT_SORTS).default("relevance"),
+    locale: z.enum(["en", "pt-BR"]).default("en"),
+    page: integerParam(1, 10_000).default(1),
+    pageSize: integerParam(1, 50).optional(),
+    perPage: integerParam(1, 50).optional(),
+  })
+  .superRefine((query, ctx) => {
+    if (
+      query.minPriceCents !== undefined &&
+      query.maxPriceCents !== undefined &&
+      query.minPriceCents > query.maxPriceCents
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["minPriceCents"],
+        message: "minPriceCents must not exceed maxPriceCents.",
+      });
+    }
+    if (
+      query.pageSize !== undefined &&
+      query.perPage !== undefined &&
+      query.pageSize !== query.perPage
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["pageSize"],
+        message: "pageSize and perPage disagree.",
+      });
+    }
+  });
 
 function errorBody(code: string, message: string) {
   return { error: { code, message } };
@@ -107,22 +166,16 @@ function errorBody(code: string, message: string) {
  */
 const ECHOABLE_FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
-function validationErrorBody(error: z.ZodError) {
+function validationErrorBody(error: z.ZodError, code = "VALIDATION_ERROR") {
   const issue = error.issues[0];
   const field = issue?.path[0] ?? (issue?.code === "unrecognized_keys" ? issue.keys[0] : undefined);
   const message =
     typeof field === "string" && ECHOABLE_FIELD_NAME.test(field)
       ? `Invalid or missing value for "${field}".`
-      : "Invalid request body.";
-  return errorBody("VALIDATION_ERROR", message);
-}
-
-/** Accent- and case-insensitive comparison, so "luminaria" finds "Luminária". */
-export function normalizeSearchText(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase();
+      : code === "INVALID_QUERY"
+        ? "Invalid product query parameters."
+        : "Invalid request body.";
+  return errorBody(code, message);
 }
 
 function parseCorsOrigins(options: BuildAppOptions): string[] {
@@ -288,44 +341,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
     const parsed = productQuerySchema.safeParse(request.query);
     if (!parsed.success) {
-      return reply.code(400).send(errorBody("INVALID_QUERY", "Invalid product query parameters."));
+      return reply.code(400).send(validationErrorBody(parsed.error, "INVALID_QUERY"));
     }
 
-    const { search, category, sort, page, perPage } = parsed.data;
-    const normalizedSearch = search ? normalizeSearchText(search) : undefined;
-    let products = catalog.list();
-
-    if (category) {
-      products = products.filter((product) => product.category === category);
-    }
-    if (normalizedSearch) {
-      products = products.filter((product) =>
-        normalizeSearchText(
-          [
-            product.name.en,
-            product.name["pt-BR"],
-            product.description.en,
-            product.description["pt-BR"],
-            product.slug,
-            product.category,
-          ].join(" "),
-        ).includes(normalizedSearch),
-      );
-    }
-
-    products = [...products].sort((a, b) => {
-      if (sort === "price-asc") return a.priceCents - b.priceCents;
-      if (sort === "price-desc") return b.priceCents - a.priceCents;
-      if (sort === "rating-desc") return b.rating - a.rating;
-      return 0;
+    const { pageSize, perPage, ...query } = parsed.data;
+    const page = queryProducts(catalog.list(), {
+      ...query,
+      pageSize: pageSize ?? perPage ?? 12,
     });
-
-    const total = products.length;
-    const start = (page - 1) * perPage;
-    return {
-      data: products.slice(start, start + perPage),
-      meta: { page, perPage, total, totalPages: Math.max(1, Math.ceil(total / perPage)) },
-    };
+    // `perPage` mirrors `pageSize` in the metadata while the deprecated
+    // alias exists, so old clients reading meta.perPage keep working.
+    return { data: page.data, meta: { ...page.meta, perPage: page.meta.pageSize } };
   });
 
   app.get<{ Params: { idOrSlug: string } }>("/api/products/:idOrSlug", async (request, reply) => {
@@ -492,6 +518,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (!catalog) return reply;
 
       catalog.purge();
+      return reply.code(204).send();
+    });
+
+    // Purge by ID: deletes only that product from the namespace, never
+    // the whole catalog. Idempotent (204 even when already gone) so test
+    // cleanup can run unconditionally, mirroring the user purge below.
+    app.delete<{ Params: { id: string } }>("/api/test/products/:id", async (request, reply) => {
+      const catalog = catalogFor(request, reply);
+      if (!catalog) return reply;
+
+      catalog.purgeById(request.params.id);
       return reply.code(204).send();
     });
 

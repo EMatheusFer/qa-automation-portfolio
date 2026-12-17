@@ -17,6 +17,16 @@ describe("messages", () => {
     expect(messages["pt-BR"].forgotPassword.sent).not.toMatch(/enviamos|verifique seu e-mail/i);
   });
 
+  it("pluralizes catalog result counts in both locales", () => {
+    expect(messages.en.catalog.results(0)).toBe("0 products");
+    expect(messages.en.catalog.results(1)).toBe("1 product");
+    expect(messages.en.catalog.results(24)).toBe("24 products");
+    expect(messages["pt-BR"].catalog.results(1)).toBe("1 produto");
+    expect(messages["pt-BR"].catalog.results(24)).toBe("24 produtos");
+    expect(messages.en.catalog.showing(9, 16, 24)).toBe("Showing 9–16 of 24 products");
+    expect(messages["pt-BR"].catalog.showing(9, 16, 24)).toBe("Mostrando 9–16 de 24 produtos");
+  });
+
   it("formats the lockout wait rounding up, in both locales", () => {
     expect(formatWaitTime("en", 1)).toBe("1 second");
     expect(formatWaitTime("en", 45)).toBe("45 seconds");
