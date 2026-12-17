@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { RouterLink } from "vue-router";
 import BaseBadge from "./BaseBadge.vue";
 import BaseButton from "./BaseButton.vue";
 
 export interface ProductCardProduct {
   id: string;
+  slug?: string;
   name: string;
   description?: string;
   category: string;
@@ -81,7 +83,15 @@ const initials = computed(() =>
         }}</BaseBadge>
       </div>
       <h3 class="product-card__name" :data-testid="`product-name-${product.id}`">
-        {{ product.name }}
+        <RouterLink
+          v-if="product.slug"
+          class="product-card__name-link"
+          :to="`/products/${product.slug}`"
+          :data-testid="`product-link-${product.id}`"
+        >
+          {{ product.name }}
+        </RouterLink>
+        <template v-else>{{ product.name }}</template>
       </h3>
       <p v-if="product.description" class="product-card__description">{{ product.description }}</p>
       <p class="product-card__rating">
@@ -151,6 +161,18 @@ const initials = computed(() =>
   font-size: var(--text-lg);
   line-height: var(--leading-heading);
   color: var(--color-text);
+}
+.product-card__name-link {
+  color: inherit;
+  text-decoration: none;
+}
+.product-card__name-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.product-card__name-link:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
 }
 .product-card__description {
   margin: 0;

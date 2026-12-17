@@ -26,6 +26,7 @@ const en = {
     resetPassword: "Set a new password — QA Store",
     account: "My account — QA Store",
     catalog: "Catalog — QA Store",
+    product: "Product — QA Store",
     notFound: "Page not found — QA Store",
   },
   header: {
@@ -178,6 +179,34 @@ const en = {
       "The server did not answer, so we cannot confirm whether you are signed in. Check that the API is running and try again.",
     retry: "Try again",
   },
+  product: {
+    breadcrumbLabel: "Breadcrumb",
+    home: "Home",
+    catalog: "Catalog",
+    rating: "Rating",
+    inStock: "In stock",
+    lowStock: "Low stock",
+    outOfStock: "Out of stock",
+    unitsAvailable: (stock: number) => `${stock} units available`,
+    onlyLeft: (stock: number) => (stock === 1 ? "Only 1 unit left" : `Only ${stock} units left`),
+    unavailableText: "This product is currently unavailable.",
+    addToCart: "Add to cart",
+    added: (quantity: number, name: string) =>
+      quantity === 1
+        ? `Added 1 × ${name} to the cart.`
+        : `Added ${quantity} × ${name} to the cart.`,
+    loading: "Loading product…",
+    notFoundTitle: "Product not found",
+    notFoundText: "This product does not exist or is no longer sold in this store.",
+    backToCatalog: "Back to the catalog",
+    errorTitle: "We could not load this product",
+    errorText: "The server answered with an error. Try again in a moment.",
+    retry: "Try again",
+    demoNotice:
+      "The API could not be reached, so you are seeing the demo catalog. Retry to load live data.",
+    sourceApi: "Product loaded from the API",
+    sourceDemo: "API unavailable: showing the demo catalog",
+  },
   notFound: {
     title: "Page not found",
     text: "The page you asked for does not exist in this store.",
@@ -203,6 +232,7 @@ const ptBR: Messages = {
     resetPassword: "Definir nova senha — QA Store",
     account: "Minha conta — QA Store",
     catalog: "Catálogo — QA Store",
+    product: "Produto — QA Store",
     notFound: "Página não encontrada — QA Store",
   },
   header: {
@@ -351,6 +381,35 @@ const ptBR: Messages = {
     unavailable:
       "O servidor não respondeu, então não dá para confirmar se você está logado. Verifique se a API está rodando e tente de novo.",
     retry: "Tentar de novo",
+  },
+  product: {
+    breadcrumbLabel: "Você está aqui",
+    home: "Início",
+    catalog: "Catálogo",
+    rating: "Avaliação",
+    inStock: "Em estoque",
+    lowStock: "Últimas unidades",
+    outOfStock: "Esgotado",
+    unitsAvailable: (stock: number) => `${stock} unidades disponíveis`,
+    onlyLeft: (stock: number) =>
+      stock === 1 ? "Resta apenas 1 unidade" : `Restam apenas ${stock} unidades`,
+    unavailableText: "Este produto está indisponível no momento.",
+    addToCart: "Adicionar ao carrinho",
+    added: (quantity: number, name: string) =>
+      quantity === 1
+        ? `Adicionado 1 × ${name} ao carrinho.`
+        : `Adicionados ${quantity} × ${name} ao carrinho.`,
+    loading: "Carregando produto…",
+    notFoundTitle: "Produto não encontrado",
+    notFoundText: "Este produto não existe ou não é mais vendido nesta loja.",
+    backToCatalog: "Voltar ao catálogo",
+    errorTitle: "Não foi possível carregar este produto",
+    errorText: "O servidor respondeu com um erro. Tente de novo em instantes.",
+    retry: "Tentar de novo",
+    demoNotice:
+      "Não foi possível falar com a API, então você está vendo o catálogo de demonstração. Tente de novo para carregar os dados reais.",
+    sourceApi: "Produto carregado da API",
+    sourceDemo: "API indisponível: exibindo catálogo de demonstração",
   },
   notFound: {
     title: "Página não encontrada",

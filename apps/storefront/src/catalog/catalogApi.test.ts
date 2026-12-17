@@ -90,4 +90,32 @@ describe("catalogApi", () => {
       isNetworkError: false,
     });
   });
+
+  it("fetches one product by slug, URL-encoding the segment", async () => {
+    const fetchFn = vi.fn(async () => jsonResponse(200, { data: demoProducts[0] }));
+    const api = createCatalogApi(fetchFn as unknown as typeof fetch, "http://api.test");
+    const product = await api.get("aurora-wireless-headphones");
+    expect(product.id).toBe("prod_headphones");
+    expect((fetchFn.mock.calls[0] as unknown as [string])[0]).toBe(
+      "http://api.test/api/products/aurora-wireless-headphones",
+    );
+  });
+
+  it("maps a missing product to a typed 404", async () => {
+    const fetchFn = vi.fn(async () =>
+      jsonResponse(404, { error: { code: "PRODUCT_NOT_FOUND", message: "Product not found." } }),
+    );
+    const api = createCatalogApi(fetchFn as unknown as typeof fetch, "http://api.test");
+    await expect(api.get("nope")).rejects.toMatchObject({
+      status: 404,
+      code: "PRODUCT_NOT_FOUND",
+      isNetworkError: false,
+    });
+  });
+
+  it("rejects a malformed product payload", async () => {
+    const fetchFn = vi.fn(async () => jsonResponse(200, { data: { id: 42 } }));
+    const api = createCatalogApi(fetchFn as unknown as typeof fetch, "http://api.test");
+    await expect(api.get("x")).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+  });
 });

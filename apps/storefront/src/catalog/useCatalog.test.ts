@@ -47,6 +47,11 @@ function fakeApi(): CatalogApi & { calls: CatalogParams[] } {
       calls.push({ ...params });
       return queryDemoCatalog(params, locale);
     },
+    async get(idOrSlug) {
+      const product = demoProducts.find((c) => c.slug === idOrSlug || c.id === idOrSlug);
+      if (!product) throw new CatalogApiError(404, "PRODUCT_NOT_FOUND", "no");
+      return product;
+    },
   };
 }
 
@@ -277,6 +282,9 @@ describe("useCatalogPage", () => {
         if (failing) throw new CatalogApiError(500, "INTERNAL_ERROR", "boom");
         return queryDemoCatalog(params, locale);
       },
+      get: vi.fn(async () => {
+        throw new CatalogApiError(404, "PRODUCT_NOT_FOUND", "no");
+      }),
     };
     const { catalog } = await setup(api);
     await settle();
@@ -293,6 +301,9 @@ describe("useCatalogPage", () => {
       async list() {
         throw new CatalogApiError(0, "NETWORK_ERROR", "down");
       },
+      get: vi.fn(async () => {
+        throw new CatalogApiError(0, "NETWORK_ERROR", "down");
+      }),
     };
     const { catalog } = await setup(api, "/catalog?category=home");
     await settle();
@@ -326,6 +337,9 @@ describe("useCatalogPage", () => {
     const resolvers: ((page: CatalogPage) => void)[] = [];
     const api: CatalogApi = {
       list: () => new Promise<CatalogPage>((resolve) => resolvers.push(resolve)),
+      get: vi.fn(async () => {
+        throw new CatalogApiError(404, "PRODUCT_NOT_FOUND", "no");
+      }),
     };
     const { catalog } = await setup(api);
     await catalog.setCategory("gaming");

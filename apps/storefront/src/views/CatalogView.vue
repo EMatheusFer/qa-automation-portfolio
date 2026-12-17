@@ -32,6 +32,7 @@ const headingRef = ref<HTMLElement | null>(null);
 const visibleProducts = computed<ProductCardProduct[]>(() =>
   catalog.products.value.map((product) => ({
     id: product.id,
+    slug: product.slug,
     name: product.name[locale.value],
     description: product.description[locale.value],
     category: categoryLabels[product.category][locale.value],
@@ -139,7 +140,7 @@ async function onClearFilters(): Promise<void> {
       <template v-else>
         <ul v-if="visibleProducts.length" class="catalog__grid" data-testid="catalog-grid">
           <li v-for="product in visibleProducts" :key="product.id">
-            <ProductCard :product="product" :locale="locale" @add-to-cart="addToCart" />
+            <ProductCard :product="product" :locale="locale" @add-to-cart="() => addToCart(1)" />
           </li>
         </ul>
         <EmptyState

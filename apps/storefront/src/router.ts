@@ -9,6 +9,7 @@ import ForgotPasswordView from "./views/ForgotPasswordView.vue";
 import HomeView from "./views/HomeView.vue";
 import LoginView from "./views/LoginView.vue";
 import NotFoundView from "./views/NotFoundView.vue";
+import ProductView from "./views/ProductView.vue";
 import RegisterView from "./views/RegisterView.vue";
 import ResetPasswordView from "./views/ResetPasswordView.vue";
 
@@ -53,6 +54,12 @@ export function createStoreRouter(
         name: "catalog",
         component: CatalogView,
         meta: { titleKey: "catalog" },
+      },
+      {
+        path: "/products/:slug",
+        name: "product",
+        component: ProductView,
+        meta: { titleKey: "product" },
       },
       {
         path: "/login",
