@@ -68,7 +68,7 @@ We deliberately avoid the visual clichés of AI-generated interfaces:
 
 ## Components in Storybook
 
-Available now: BaseButton, BaseInput (with an inline action slot), PasswordInput (show/hide toggle), BaseCheckbox, BaseSelect (native select with a visible label), FormAlert, BaseBadge, ProductCard, ThemeToggle, AppHeader, BasePagination (labelled nav, `aria-current`, 44px targets), EmptyState, CatalogSkeleton and CatalogFilters (search, category, sort and price range), plus the auth form components (AuthLayout, LoginForm, RegisterForm, ForgotPasswordForm, ResetPasswordForm) with their error/lockout/submitting states, and the Foundations page (colors with hex values, contrast pairs, typography, spacing, radius, shadows and icons).
+Available now: BaseButton, UserMenu (initials avatar trigger, APG menu-button pattern, theme/language as menuitemradio), CartLink (SVG icon, count badge, count in the accessible name), BaseInput (with an inline action slot), PasswordInput (show/hide toggle), BaseCheckbox, BaseSelect (native select with a visible label), FormAlert, BaseBadge, ProductCard, ThemeToggle, AppHeader, BasePagination (labelled nav, `aria-current`, 44px targets), EmptyState, CatalogSkeleton and CatalogFilters (search, category, sort and price range), plus the auth form components (AuthLayout, LoginForm, RegisterForm, ForgotPasswordForm, ResetPasswordForm) with their error/lockout/submitting states, and the Foundations page (colors with hex values, contrast pairs, typography, spacing, radius, shadows and icons).
 
 Planned as the store grows: Radio, Price, Rating, CartItem, Footer, Breadcrumb, Modal, Toast and CheckoutSteps. Each one enters Storybook in the same PR that creates it.
 
