@@ -27,6 +27,20 @@ describe("messages", () => {
     expect(messages["pt-BR"].catalog.showing(9, 16, 24)).toBe("Mostrando 9–16 de 24 produtos");
   });
 
+  it("names the header cart link with its count, in both locales", () => {
+    expect(messages.en.header.cartLinkLabel(0)).toBe("Cart, empty");
+    expect(messages.en.header.cartLinkLabel(1)).toBe("Cart, 1 item");
+    expect(messages.en.header.cartLinkLabel(3)).toBe("Cart, 3 items");
+    expect(messages["pt-BR"].header.cartLinkLabel(0)).toBe("Carrinho, vazio");
+    expect(messages["pt-BR"].header.cartLinkLabel(1)).toBe("Carrinho, 1 item");
+    expect(messages["pt-BR"].header.cartLinkLabel(3)).toBe("Carrinho, 3 itens");
+  });
+
+  it("greets the signed-in user by first name, in both locales", () => {
+    expect(messages.en.header.greeting("Matheus")).toBe("Hi, Matheus");
+    expect(messages["pt-BR"].header.greeting("Matheus")).toBe("Olá, Matheus");
+  });
+
   it("formats the lockout wait rounding up, in both locales", () => {
     expect(formatWaitTime("en", 1)).toBe("1 second");
     expect(formatWaitTime("en", 45)).toBe("45 seconds");

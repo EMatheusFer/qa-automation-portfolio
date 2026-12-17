@@ -137,6 +137,13 @@ describe("store router guard", () => {
     expect(router.currentRoute.value.params.slug).toBe("aurora-wireless-headphones");
   });
 
+  it("keeps the orders hash for the user menu My orders entry", async () => {
+    const router = routerWithMe(vi.fn(async () => USER));
+    await router.push("/account#orders");
+    expect(router.currentRoute.value.path).toBe("/account");
+    expect(router.currentRoute.value.hash).toBe("#orders");
+  });
+
   it("resolves unknown paths to the not-found page", async () => {
     const router = routerWithMe(vi.fn(async () => null));
     await router.push("/does-not-exist");

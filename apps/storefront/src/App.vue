@@ -17,7 +17,7 @@ const route = useRoute();
 const router = useRouter();
 const session = useSession();
 const { locale, copy, setLocale } = useLocale();
-const { theme, toggleTheme } = useTheme();
+const { theme, setTheme } = useTheme();
 const cart = useCart();
 const { count: cartCount } = cart;
 
@@ -95,7 +95,7 @@ onBeforeUnmount(() => {
       :signing-out="signingOut"
       :sign-out-error="signOutError"
       :retrying-session="retryingSession"
-      @toggle-theme="toggleTheme"
+      @set-theme="setTheme"
       @set-locale="setLocale"
       @sign-out="onSignOut"
       @retry-session="onRetrySession"

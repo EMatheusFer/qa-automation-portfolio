@@ -117,7 +117,9 @@ async function retry() {
 
     <section
       v-if="session.status.value === 'authenticated'"
+      id="orders"
       class="account__orders"
+      tabindex="-1"
       data-testid="account-orders"
     >
       <h2>{{ copy.orders.title }}</h2>
@@ -212,6 +214,10 @@ async function retry() {
   margin-top: var(--space-8);
   display: grid;
   gap: var(--space-4);
+}
+.account__orders:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 4px;
 }
 .account__orders h2 {
   margin: 0;

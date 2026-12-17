@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
+import { expect, userEvent, within } from "storybook/test";
 import { withMemoryRouter } from "../stories/withMemoryRouter";
 import AppHeader from "./AppHeader.vue";
 
@@ -28,8 +29,19 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Visitor: Story = {};
+export const VisitorWithCartItems: Story = { args: { cartCount: 3 } };
+// Dark stories set the theme global so the preview decorator applies
+// the dark CSS variables; the `theme` arg alone rendered light.
+export const VisitorDark: Story = {
+  args: { theme: "dark", cartCount: 1 },
+  globals: { theme: "dark" },
+};
 export const Authenticated: Story = {
   args: { sessionStatus: "authenticated", user: USER, cartCount: 2 },
+};
+export const AuthenticatedDark: Story = {
+  args: { sessionStatus: "authenticated", user: USER, theme: "dark", cartCount: 2 },
+  globals: { theme: "dark" },
 };
 export const CheckingSession: Story = { args: { sessionStatus: "loading" } };
 export const SessionUnavailable: Story = { args: { sessionStatus: "unavailable" } };
@@ -65,4 +77,46 @@ export const Active: Story = { parameters: { pseudo: { active: true } } };
 
 export const Admin: Story = {
   args: { sessionStatus: "authenticated", user: { ...USER, role: "admin" as const } },
+};
+export const MobileAdminAuthenticated: Story = {
+  args: {
+    sessionStatus: "authenticated",
+    user: { ...USER, role: "admin" as const },
+    cartCount: 2,
+  },
+  globals: { viewport: { value: "mobile" } },
+};
+export const MobileLongNameAuthenticated: Story = {
+  args: {
+    sessionStatus: "authenticated",
+    user: {
+      ...USER,
+      name: "Ana Maria de Souza Ferreira",
+      email: "ana.maria.de.souza.ferreira@example.com",
+    },
+    cartCount: 2,
+  },
+  globals: { viewport: { value: "mobile" } },
+};
+// 375px proof: admin + long name + wrapped header, menu opened by
+// click, panel fully inside the viewport.
+export const MobileMenuOpen: Story = {
+  args: {
+    sessionStatus: "authenticated",
+    user: {
+      ...USER,
+      name: "Ana Maria de Souza Ferreira",
+      email: "ana.maria.de.souza.ferreira@example.com",
+      role: "admin" as const,
+    },
+    cartCount: 2,
+  },
+  globals: { viewport: { value: "mobile" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByTestId("header-user-menu-button"));
+    const rect = canvas.getByTestId("header-user-menu").getBoundingClientRect();
+    await expect(rect.left).toBeGreaterThanOrEqual(0);
+    await expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
+  },
 };

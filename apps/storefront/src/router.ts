@@ -126,7 +126,10 @@ export function createStoreRouter(
         meta: { titleKey: "notFound" },
       },
     ],
-    scrollBehavior: (to, from, savedPosition) => savedPosition ?? { top: 0 },
+    // Hash targets (e.g. /account#orders from the user menu) scroll to
+    // the section; saved positions win on back/forward.
+    scrollBehavior: (to, from, savedPosition) =>
+      savedPosition ?? (/^#[A-Za-z][\w-]*$/.test(to.hash) ? { el: to.hash, top: 16 } : { top: 0 }),
   });
 
   router.beforeEach(async (to) => {
@@ -149,7 +152,12 @@ export function createStoreRouter(
   router.afterEach((to, from) => {
     if (!from.name || typeof document === "undefined") return;
     void nextTick(() => {
-      document.querySelector<HTMLElement>("main h1[tabindex='-1']")?.focus({ preventScroll: true });
+      // A hash navigation lands on its section (focusable, e.g.
+      // #orders); any other navigation lands on the page heading.
+      const target =
+        (to.hash ? document.getElementById(to.hash.slice(1)) : null) ??
+        document.querySelector<HTMLElement>("main h1[tabindex='-1']");
+      target?.focus({ preventScroll: true });
     });
   });
 

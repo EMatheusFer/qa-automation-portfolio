@@ -1,21 +1,30 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import type { AuthUser } from "../auth/authApi";
 import type { SessionStatus } from "../auth/useSession";
 import type { Theme } from "../composables/useTheme";
 import { messages, type Locale } from "../i18n/messages";
 import BaseButton from "./BaseButton.vue";
+import CartLink from "./CartLink.vue";
 import FormAlert from "./FormAlert.vue";
 import ThemeToggle from "./ThemeToggle.vue";
+import UserMenu from "./UserMenu.vue";
 
 /**
- * Store header reflecting the session: visitors see Sign in / Create
- * account, signed-in users see their name (link to My account) and
- * Sign out, while the first session check runs a placeholder holds the
- * space instead of flashing the wrong state, and when the API cannot
- * answer a distinct unavailable state with a retry replaces the
- * visitor links — pretending to be signed out would be a lie.
+ * Store header reflecting the session. Visitors get a clear entry:
+ * bordered Sign in next to the primary Create account. Signed-in users
+ * are greeted by name and their avatar opens the account menu, which
+ * owns My account, My orders, theme, language and Sign out. Decision
+ * for visitors (and the loading/unavailable session states, where no
+ * user menu can exist): theme and language stay as discreet header
+ * controls, so preferences never require an account; they move into
+ * the user menu only once someone is signed in. While the first
+ * session check runs a placeholder holds the space instead of flashing
+ * the wrong state, and when the API cannot answer a distinct
+ * unavailable state with a retry replaces the visitor links —
+ * pretending to be signed out would be a lie. The cart entry (icon,
+ * label, count badge) is always visible and links to /cart.
  * Presentational: the shell owns locale/theme/session and events.
  */
 const props = withDefaults(
@@ -32,7 +41,7 @@ const props = withDefaults(
   { signingOut: false, signOutError: undefined, retryingSession: false },
 );
 const emit = defineEmits<{
-  "toggle-theme": [];
+  "set-theme": [theme: Theme];
   "set-locale": [locale: Locale];
   "sign-out": [];
   "retry-session": [];
@@ -42,10 +51,36 @@ const copy = computed(() => messages[props.locale]);
 const isAuthenticated = computed(
   () => props.sessionStatus === "authenticated" && props.user !== null,
 );
+
+const header = ref<HTMLElement | null>(null);
+
+// Signing out unmounts the user menu; if focus was inside the header
+// (or was dropped to <body> by the unmount), land it predictably on
+// Sign in instead of stranding keyboard users. Focus elsewhere (a
+// form being filled when the session expires) is never stolen.
+watch(
+  () => isAuthenticated.value,
+  async (authenticated, wasAuthenticated) => {
+    if (authenticated || !wasAuthenticated) return;
+    await nextTick();
+    const active = document.activeElement;
+    const focusLostOrInHeader =
+      active === document.body ||
+      active === document.documentElement ||
+      (active !== null && header.value?.contains(active));
+    if (focusLostOrInHeader) {
+      header.value?.querySelector<HTMLElement>('[data-testid="header-sign-in"]')?.focus();
+    }
+  },
+);
+
+function onToggleTheme() {
+  emit("set-theme", props.theme === "dark" ? "light" : "dark");
+}
 </script>
 
 <template>
-  <header class="app-header">
+  <header ref="header" class="app-header">
     <div class="app-header__bar">
       <div>
         <RouterLink class="app-header__brand" to="/" data-testid="store-brand">
@@ -55,38 +90,40 @@ const isAuthenticated = computed(
       </div>
 
       <div class="app-header__actions">
-        <div class="app-header__locale" role="group" :aria-label="copy.app.language">
-          <button
-            type="button"
-            :aria-pressed="locale === 'en'"
-            aria-label="EN — English"
-            data-testid="locale-en"
-            @click="emit('set-locale', 'en')"
-          >
-            EN
-          </button>
-          <button
-            type="button"
-            :aria-pressed="locale === 'pt-BR'"
-            aria-label="PT — Português"
-            data-testid="locale-pt"
-            @click="emit('set-locale', 'pt-BR')"
-          >
-            PT
-          </button>
-        </div>
-
-        <RouterLink class="app-header__cart" to="/cart" data-testid="header-cart">
-          {{ copy.app.cart }}:
-          <span data-testid="cart-count">{{ cartCount }}</span>
+        <RouterLink class="app-header__link" to="/catalog" data-testid="header-catalog">
+          {{ copy.header.catalog }}
         </RouterLink>
 
-        <ThemeToggle :theme="theme" :locale="locale" @toggle="emit('toggle-theme')" />
+        <CartLink :locale="locale" :count="cartCount" />
+
+        <!-- Visitor preferences: discreet controls, no account needed.
+             Signed-in users find theme/language inside the user menu. -->
+        <template v-if="!isAuthenticated">
+          <div class="app-header__locale" role="group" :aria-label="copy.app.language">
+            <button
+              type="button"
+              :aria-pressed="locale === 'en'"
+              aria-label="EN — English"
+              data-testid="locale-en"
+              @click="emit('set-locale', 'en')"
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              :aria-pressed="locale === 'pt-BR'"
+              aria-label="PT — Português"
+              data-testid="locale-pt"
+              @click="emit('set-locale', 'pt-BR')"
+            >
+              PT
+            </button>
+          </div>
+
+          <ThemeToggle :theme="theme" :locale="locale" @toggle="onToggleTheme" />
+        </template>
 
         <nav class="app-header__account" :aria-label="copy.header.mainNav">
-          <RouterLink class="app-header__link" to="/catalog" data-testid="header-catalog">
-            {{ copy.header.catalog }}
-          </RouterLink>
           <span
             v-if="sessionStatus === 'loading'"
             class="app-header__checking"
@@ -122,25 +159,36 @@ const isAuthenticated = computed(
             >
               {{ copy.header.admin }}
             </RouterLink>
-            <RouterLink
-              class="app-header__account-link"
-              to="/account"
-              :aria-label="copy.header.accountLinkLabel(user.name)"
-              data-testid="header-account-link"
-            >
-              {{ user.name }}
-            </RouterLink>
-            <BaseButton
-              variant="secondary"
-              :loading="signingOut"
-              test-id="header-sign-out"
-              @click="emit('sign-out')"
-            >
-              {{ copy.header.signOut }}
-            </BaseButton>
+            <UserMenu
+              :locale="locale"
+              :theme="theme"
+              :user="user"
+              :signing-out="signingOut"
+              @set-theme="emit('set-theme', $event)"
+              @set-locale="emit('set-locale', $event)"
+              @sign-out="emit('sign-out')"
+            />
           </template>
           <template v-else>
-            <RouterLink class="app-header__link" to="/login" data-testid="header-sign-in">
+            <RouterLink
+              class="app-header__link app-header__link--sign-in"
+              to="/login"
+              data-testid="header-sign-in"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" />
+              </svg>
               {{ copy.header.signIn }}
             </RouterLink>
             <RouterLink
@@ -200,6 +248,8 @@ const isAuthenticated = computed(
   align-items: center;
   gap: var(--space-3);
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 .app-header__locale {
   display: inline-flex;
@@ -227,40 +277,23 @@ const isAuthenticated = computed(
   outline: 2px solid var(--color-text);
   outline-offset: -2px;
 }
-.app-header__cart {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: var(--touch-target-min);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--color-text);
-  text-decoration: none;
-}
-.app-header__cart:hover {
-  background: var(--color-surface-elevated);
-}
-.app-header__cart:focus-visible {
-  outline: 2px solid var(--color-text);
-  outline-offset: 2px;
-}
 .app-header__account {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 .app-header__checking,
 .app-header__unavailable {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
 }
-.app-header__link,
-.app-header__account-link {
+.app-header__link {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
   min-height: var(--touch-target-min);
   padding: var(--space-2) var(--space-4);
   border: 1px solid transparent;
@@ -270,27 +303,22 @@ const isAuthenticated = computed(
   font-weight: 600;
   text-decoration: none;
 }
-.app-header__link:hover,
-.app-header__account-link:hover {
+.app-header__link:hover {
   background: var(--color-surface-elevated);
 }
+.app-header__link--sign-in {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface);
+}
 .app-header__link--primary {
+  border-color: var(--color-primary);
   background: var(--color-primary);
   color: var(--color-on-primary);
 }
 .app-header__link--primary:hover {
   background: var(--color-primary-hover);
 }
-.app-header__account-link {
-  max-width: 14rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-.app-header__link:focus-visible,
-.app-header__account-link:focus-visible {
+.app-header__link:focus-visible {
   outline: 2px solid var(--color-text);
   outline-offset: 2px;
 }

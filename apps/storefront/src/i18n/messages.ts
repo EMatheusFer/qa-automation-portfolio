@@ -41,8 +41,17 @@ const en = {
     signOut: "Sign out",
     signingOut: "Signing out…",
     myAccount: "My account",
+    myOrders: "My orders",
     admin: "Admin",
-    accountLinkLabel: (name: string) => `My account: ${name}`,
+    greeting: (firstName: string) => `Hi, ${firstName}`,
+    accountMenu: "Account menu",
+    theme: "Theme",
+    themeLight: "Light",
+    themeDark: "Dark",
+    english: "English",
+    portuguese: "Português",
+    cartLinkLabel: (count: number) =>
+      count === 0 ? "Cart, empty" : count === 1 ? "Cart, 1 item" : `Cart, ${count} items`,
     checkingSession: "Checking session…",
     sessionUnavailable: "Session unavailable",
     retrySession: "Retry",
@@ -421,8 +430,21 @@ const ptBR: Messages = {
     signOut: "Sair",
     signingOut: "Saindo…",
     myAccount: "Minha conta",
+    myOrders: "Meus pedidos",
     admin: "Admin",
-    accountLinkLabel: (name: string) => `Minha conta: ${name}`,
+    greeting: (firstName: string) => `Olá, ${firstName}`,
+    accountMenu: "Menu da conta",
+    theme: "Tema",
+    themeLight: "Claro",
+    themeDark: "Escuro",
+    english: "English",
+    portuguese: "Português",
+    cartLinkLabel: (count: number) =>
+      count === 0
+        ? "Carrinho, vazio"
+        : count === 1
+          ? "Carrinho, 1 item"
+          : `Carrinho, ${count} itens`,
     checkingSession: "Verificando sessão…",
     sessionUnavailable: "Sessão indisponível",
     retrySession: "Tentar de novo",
