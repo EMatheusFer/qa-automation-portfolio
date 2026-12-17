@@ -576,6 +576,24 @@ export class CatalogStore {
     this.products.clear();
   }
 
+  /**
+   * Decrements stock for a confirmed order, all-or-nothing: every line
+   * is checked before any stock moves, so a short line cannot leave a
+   * half-decremented catalog. Returns false (changing nothing) when a
+   * product is missing or short.
+   */
+  decrementStock(lines: { productId: string; quantity: number }[]): boolean {
+    for (const line of lines) {
+      const product = this.products.get(line.productId);
+      if (!product || product.stock < line.quantity) return false;
+    }
+    for (const line of lines) {
+      const product = this.products.get(line.productId);
+      if (product) product.stock -= line.quantity;
+    }
+    return true;
+  }
+
   /** Removes exactly one product by id; returns whether it existed. */
   purgeById(id: string): boolean {
     return this.products.delete(id);

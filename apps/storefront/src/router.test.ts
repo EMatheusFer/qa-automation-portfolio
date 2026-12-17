@@ -93,6 +93,21 @@ describe("store router guard", () => {
     expect(router.currentRoute.value.path).toBe("/");
   });
 
+  it("sends a visitor from /checkout to sign in, remembering the destination", async () => {
+    const router = routerWithMe(vi.fn(async () => null));
+    await router.push("/checkout");
+    expect(router.currentRoute.value.path).toBe("/login");
+    expect(router.currentRoute.value.query.redirect).toBe("/checkout");
+  });
+
+  it("lets a signed-in user open /checkout and an order page", async () => {
+    const router = routerWithMe(vi.fn(async () => USER));
+    await router.push("/checkout");
+    expect(router.currentRoute.value.name).toBe("checkout");
+    await router.push("/orders/ord_1");
+    expect(router.currentRoute.value.name).toBe("order");
+  });
+
   it("opens the catalog to visitors, query string included", async () => {
     const router = routerWithMe(vi.fn(async () => null));
     await router.push("/catalog?search=luminaria&category=home&page=2");
