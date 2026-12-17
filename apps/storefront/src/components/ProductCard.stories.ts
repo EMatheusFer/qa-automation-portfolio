@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
+import { withMemoryRouter } from "../stories/withMemoryRouter";
 import ProductCard from "./ProductCard.vue";
 
 const product = {
   id: "prod_headphones",
+  slug: "aurora-wireless-headphones",
   name: "Aurora Wireless Headphones",
   description: "Noise cancelling over-ear headphones with 40 hours of battery.",
   category: "Audio",
@@ -16,6 +18,7 @@ const meta = {
   title: "Components/ProductCard",
   component: ProductCard,
   tags: ["autodocs"],
+  decorators: [withMemoryRouter],
   args: { product, locale: "en" },
   render: (args) => ({
     components: { ProductCard },

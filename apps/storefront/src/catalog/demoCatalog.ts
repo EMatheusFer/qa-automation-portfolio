@@ -496,3 +496,27 @@ export async function loadCatalogPage(
     throw error;
   }
 }
+
+/**
+ * Loads one product for the product page with the same honesty rules as
+ * the catalog page: demo fallback only when the API cannot be reached
+ * (labelled by the caller via `source`), while a real 404 stays a 404
+ * and other HTTP errors propagate. In demo mode an unknown slug simply
+ * has no product, which the page shows as not found with the demo note.
+ */
+export async function loadProduct(
+  api: CatalogApi,
+  idOrSlug: string,
+): Promise<{ product: CatalogProduct | undefined; source: CatalogSource }> {
+  try {
+    return { product: await api.get(idOrSlug), source: "api" };
+  } catch (error) {
+    if (error instanceof CatalogApiError && error.isNetworkError) {
+      const product = demoProducts.find(
+        (candidate) => candidate.slug === idOrSlug || candidate.id === idOrSlug,
+      );
+      return { product, source: "demo" };
+    }
+    throw error;
+  }
+}

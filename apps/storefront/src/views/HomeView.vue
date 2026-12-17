@@ -29,6 +29,7 @@ const source = ref<CatalogSource>("api");
 const visibleProducts = computed<ProductCardProduct[]>(() =>
   featured.value.map((product) => ({
     id: product.id,
+    slug: product.slug,
     name: product.name[locale.value],
     description: product.description[locale.value],
     category: categoryLabels[product.category][locale.value],
@@ -92,7 +93,7 @@ onMounted(load);
 
     <ul v-else-if="visibleProducts.length" class="home__grid" data-testid="product-grid">
       <li v-for="product in visibleProducts" :key="product.id">
-        <ProductCard :product="product" :locale="locale" @add-to-cart="addToCart" />
+        <ProductCard :product="product" :locale="locale" @add-to-cart="() => addToCart(1)" />
       </li>
     </ul>
     <p v-else class="home__empty" data-testid="empty-state">{{ copy.home.empty }}</p>

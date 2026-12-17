@@ -13,12 +13,16 @@ withDefaults(
     actionLabel?: string;
     testId?: string;
     actionTestId?: string;
+    /** 1 when this state is the whole page (product not found), so the
+        page keeps exactly one h1 and the router focus target exists. */
+    headingLevel?: 1 | 2;
   }>(),
   {
     description: undefined,
     actionLabel: undefined,
     testId: undefined,
     actionTestId: undefined,
+    headingLevel: 2,
   },
 );
 const emit = defineEmits<{ action: [] }>();
@@ -42,7 +46,12 @@ const emit = defineEmits<{ action: [] }>();
       <path d="m20 20-3.8-3.8" />
       <path d="M8.5 11h5" />
     </svg>
-    <h2 class="empty-state__title">{{ title }}</h2>
+    <component
+      :is="`h${headingLevel}`"
+      class="empty-state__title"
+      :tabindex="headingLevel === 1 ? -1 : undefined"
+      >{{ title }}</component
+    >
     <p v-if="description" class="empty-state__description">{{ description }}</p>
     <BaseButton
       v-if="actionLabel"
@@ -68,6 +77,9 @@ const emit = defineEmits<{ action: [] }>();
 }
 .empty-state__icon {
   color: var(--color-text-muted);
+}
+.empty-state__title:focus {
+  outline: none;
 }
 .empty-state__title {
   margin: 0;

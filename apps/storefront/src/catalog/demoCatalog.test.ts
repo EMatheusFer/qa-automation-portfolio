@@ -6,7 +6,13 @@ import { describe, expect, it, vi } from "vitest";
 import { CATEGORY_LABELS, PRODUCT_CATEGORIES, seedProducts } from "../../../api/src/catalog";
 import { CatalogApiError, type CatalogApi } from "./catalogApi";
 import { CATEGORIES, DEFAULT_CATALOG_PARAMS, type CatalogParams } from "./catalogQuery";
-import { categoryLabels, demoProducts, loadCatalogPage, queryDemoCatalog } from "./demoCatalog";
+import {
+  categoryLabels,
+  demoProducts,
+  loadCatalogPage,
+  loadProduct,
+  queryDemoCatalog,
+} from "./demoCatalog";
 
 function params(overrides: Partial<CatalogParams> = {}): CatalogParams {
   return { ...DEFAULT_CATALOG_PARAMS, ...overrides };
@@ -86,6 +92,7 @@ describe("loadCatalogPage", () => {
         products: demoProducts.slice(0, 8),
         meta: { page: 1, pageSize: 8, total: 24, totalPages: 3 },
       })),
+      get: vi.fn(async () => demoProducts[0]!),
     };
     const result = await loadCatalogPage(api, DEFAULT_CATALOG_PARAMS, "en");
     expect(result.source).toBe("api");
@@ -96,6 +103,9 @@ describe("loadCatalogPage", () => {
     const api: CatalogApi = {
       list: vi.fn(async () => {
         throw new CatalogApiError(0, "NETWORK_ERROR", "down");
+      }),
+      get: vi.fn(async () => {
+        throw new CatalogApiError(404, "PRODUCT_NOT_FOUND", "no");
       }),
     };
     const result = await loadCatalogPage(api, params({ search: "luminaria" }), "en");
@@ -108,9 +118,55 @@ describe("loadCatalogPage", () => {
       list: vi.fn(async () => {
         throw new CatalogApiError(500, "INTERNAL_ERROR", "boom");
       }),
+      get: vi.fn(async () => {
+        throw new CatalogApiError(404, "PRODUCT_NOT_FOUND", "no");
+      }),
     };
     await expect(loadCatalogPage(api, DEFAULT_CATALOG_PARAMS, "en")).rejects.toMatchObject({
       status: 500,
+    });
+  });
+});
+
+describe("loadProduct", () => {
+  function apiWith(get: CatalogApi["get"]): CatalogApi {
+    return {
+      list: vi.fn(async () => {
+        throw new Error("unused");
+      }),
+      get,
+    };
+  }
+
+  it("serves the API product when the API answers", async () => {
+    const api = apiWith(vi.fn(async () => demoProducts[0]!));
+    const result = await loadProduct(api, "aurora-wireless-headphones");
+    expect(result.source).toBe("api");
+    expect(result.product?.id).toBe("prod_headphones");
+  });
+
+  it("falls back to the demo product only on network failure", async () => {
+    const api = apiWith(
+      vi.fn(async () => {
+        throw new CatalogApiError(0, "NETWORK_ERROR", "down");
+      }),
+    );
+    const known = await loadProduct(api, "halo-desk-lamp");
+    expect(known.source).toBe("demo");
+    expect(known.product?.id).toBe("prod_lamp");
+    const unknown = await loadProduct(api, "does-not-exist");
+    expect(unknown.source).toBe("demo");
+    expect(unknown.product).toBeUndefined();
+  });
+
+  it("never masks a real 404 with demo data", async () => {
+    const api = apiWith(
+      vi.fn(async () => {
+        throw new CatalogApiError(404, "PRODUCT_NOT_FOUND", "Product not found.");
+      }),
+    );
+    await expect(loadProduct(api, "aurora-wireless-headphones")).rejects.toMatchObject({
+      status: 404,
     });
   });
 });

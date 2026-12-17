@@ -104,6 +104,13 @@ describe("store router guard", () => {
     });
   });
 
+  it("opens a product page to visitors by slug", async () => {
+    const router = routerWithMe(vi.fn(async () => null));
+    await router.push("/products/aurora-wireless-headphones");
+    expect(router.currentRoute.value.name).toBe("product");
+    expect(router.currentRoute.value.params.slug).toBe("aurora-wireless-headphones");
+  });
+
   it("resolves unknown paths to the not-found page", async () => {
     const router = routerWithMe(vi.fn(async () => null));
     await router.push("/does-not-exist");
