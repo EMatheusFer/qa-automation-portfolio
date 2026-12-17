@@ -9,6 +9,7 @@ const USER: AuthUser = {
   name: "Matheus",
   email: "matheus@example.com",
   createdAt: "2026-12-16T10:00:00.000Z",
+  role: "customer" as const,
 };
 
 function routerWithMe(me: AuthApi["me"]) {
@@ -106,6 +107,16 @@ describe("store router guard", () => {
     expect(router.currentRoute.value.name).toBe("checkout");
     await router.push("/orders/ord_1");
     expect(router.currentRoute.value.name).toBe("order");
+  });
+
+  it("sends a visitor from /admin to sign in and lets a signed-in user in", async () => {
+    const visitor = routerWithMe(vi.fn(async () => null));
+    await visitor.push("/admin");
+    expect(visitor.currentRoute.value.path).toBe("/login");
+    expect(visitor.currentRoute.value.query.redirect).toBe("/admin");
+    const signedIn = routerWithMe(vi.fn(async () => USER));
+    await signedIn.push("/admin");
+    expect(signedIn.currentRoute.value.name).toBe("admin");
   });
 
   it("opens the catalog to visitors, query string included", async () => {

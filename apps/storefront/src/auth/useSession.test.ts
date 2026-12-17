@@ -7,6 +7,7 @@ const USER: AuthUser = {
   name: "Matheus",
   email: "matheus@example.com",
   createdAt: "2026-12-16T10:00:00.000Z",
+  role: "customer" as const,
 };
 
 function fakeApi(overrides: Partial<AuthApi> = {}): AuthApi {

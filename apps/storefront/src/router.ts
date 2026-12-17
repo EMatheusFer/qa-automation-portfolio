@@ -4,6 +4,7 @@ import { safeRedirectPath } from "./auth/redirect";
 import { useSession, type SessionStore } from "./auth/useSession";
 import type { Messages } from "./i18n/messages";
 import AccountView from "./views/AccountView.vue";
+import AdminView from "./views/AdminView.vue";
 import CartView from "./views/CartView.vue";
 import CheckoutView from "./views/CheckoutView.vue";
 import CatalogView from "./views/CatalogView.vue";
@@ -81,6 +82,12 @@ export function createStoreRouter(
         name: "order",
         component: OrderView,
         meta: { titleKey: "order", requiresAuth: true },
+      },
+      {
+        path: "/admin",
+        name: "admin",
+        component: AdminView,
+        meta: { titleKey: "admin", requiresAuth: true },
       },
       {
         path: "/login",

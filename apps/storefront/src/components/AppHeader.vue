@@ -115,6 +115,14 @@ const isAuthenticated = computed(
           </template>
           <template v-else-if="isAuthenticated && user">
             <RouterLink
+              v-if="user.role === 'admin'"
+              class="app-header__link"
+              to="/admin"
+              data-testid="header-admin"
+            >
+              {{ copy.header.admin }}
+            </RouterLink>
+            <RouterLink
               class="app-header__account-link"
               to="/account"
               :aria-label="copy.header.accountLinkLabel(user.name)"

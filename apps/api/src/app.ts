@@ -10,6 +10,7 @@ import {
   serializeSessionCookie,
   type AuthStore,
   type CreateUserResult,
+  type PublicUser,
 } from "./auth.js";
 import {
   CatalogNamespaces,
@@ -94,7 +95,36 @@ const resetPasswordBodySchema = z.strictObject({
   password: newPasswordSchema,
 });
 
-const seedUserBodySchema = registerBodySchema;
+// Test user seed may create an admin (the only admin path in this demo;
+// the test API never runs in production). Public registration cannot.
+const seedUserBodySchema = registerBodySchema.extend({
+  role: z.enum(["customer", "admin"]).default("customer"),
+});
+
+// Admin product payloads: strict, bilingual, bounded like the catalog.
+const localizedTextSchema = z.strictObject({
+  en: z.string().trim().min(1).max(200),
+  "pt-BR": z.string().trim().min(1).max(200),
+});
+const productSlugSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+  .max(100);
+const adminProductBodySchema = z.strictObject({
+  slug: productSlugSchema,
+  name: localizedTextSchema,
+  description: localizedTextSchema,
+  category: z.enum(PRODUCT_CATEGORIES),
+  priceCents: z.number().int().min(1).max(MAX_PRICE_CENTS),
+  stock: z.number().int().min(0).max(100_000),
+  rating: z.number().min(0).max(5),
+});
+const adminProductPatchSchema = adminProductBodySchema
+  .partial()
+  .refine((patch) => Object.keys(patch).length > 0, {
+    message: "At least one field is required.",
+  });
 
 const testResetTokenBodySchema = z.strictObject({ email: emailSchema });
 
@@ -374,12 +404,23 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     request: FastifyRequest,
     reply: FastifyReply,
     auth: AuthStore,
-  ): { id: string; name: string; email: string; createdAt: string } | undefined {
+  ): PublicUser | undefined {
     const token = parseSessionCookie(request.headers.cookie);
     const user = token ? auth.userForSession(token, now()) : undefined;
     if (!user) {
       if (token) reply.header("set-cookie", serializeClearedSessionCookie(secureCookies));
       void reply.code(401).send(errorBody("UNAUTHORIZED", "Authentication required."));
+      return undefined;
+    }
+    return user;
+  }
+
+  /** Signed-in admin, or sends 401 (visitor) / 403 (customer). */
+  function requireAdmin(request: FastifyRequest, reply: FastifyReply, auth: AuthStore) {
+    const user = requireUser(request, reply, auth);
+    if (!user) return undefined;
+    if (user.role !== "admin") {
+      void reply.code(403).send(errorBody("FORBIDDEN", "Admin access required."));
       return undefined;
     }
     return user;
@@ -777,6 +818,77 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { data: { order: toPublicOrder(order) } };
   });
 
+  // --- Admin: product CRUD --------------------------------------------------
+  // Admin role only. Products created/edited here are live catalog data:
+  // search, product page, cart resolution and checkout all see them.
+
+  app.get("/api/admin/products", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    if (!requireAdmin(request, reply, stores.auth)) return reply;
+    const products = stores.catalog
+      .list()
+      .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
+    return { data: { products } };
+  });
+
+  app.post("/api/admin/products", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    if (!requireAdmin(request, reply, stores.auth)) return reply;
+    const parsed = adminProductBodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send(validationErrorBody(parsed.error));
+    }
+    if (stores.catalog.findByIdOrSlug(parsed.data.slug)) {
+      return reply
+        .code(409)
+        .send(errorBody("SLUG_ALREADY_EXISTS", "A product with this slug already exists."));
+    }
+    const product = stores.catalog.insertProduct({
+      id: `prod_${parsed.data.slug.replace(/-/g, "_")}`,
+      ...parsed.data,
+      currency: "USD",
+    });
+    return reply.code(201).send({ data: { product } });
+  });
+
+  app.patch<{ Params: { id: string } }>("/api/admin/products/:id", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    if (!requireAdmin(request, reply, stores.auth)) return reply;
+    const existing = stores.catalog.findByIdOrSlug(request.params.id);
+    if (!existing || existing.id !== request.params.id) {
+      return reply.code(404).send(errorBody("PRODUCT_NOT_FOUND", "Product not found."));
+    }
+    const parsed = adminProductPatchSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send(validationErrorBody(parsed.error));
+    }
+    if (parsed.data.slug && parsed.data.slug !== existing.slug) {
+      const clash = stores.catalog.findByIdOrSlug(parsed.data.slug);
+      if (clash && clash.id !== existing.id) {
+        return reply
+          .code(409)
+          .send(errorBody("SLUG_ALREADY_EXISTS", "A product with this slug already exists."));
+      }
+    }
+    const product = stores.catalog.replaceProduct({ ...existing, ...parsed.data });
+    return { data: { product } };
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/admin/products/:id", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    if (!requireAdmin(request, reply, stores.auth)) return reply;
+    const existing = stores.catalog.findByIdOrSlug(request.params.id);
+    if (!existing || existing.id !== request.params.id) {
+      return reply.code(404).send(errorBody("PRODUCT_NOT_FOUND", "Product not found."));
+    }
+    stores.catalog.purgeById(existing.id);
+    return reply.code(204).send();
+  });
+
   if (enableTestApi) {
     app.post("/api/test/reset", async (request, reply) => {
       const namespace = namespaceFor(request, reply);
@@ -846,8 +958,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (!parsed.success) {
         return reply.code(400).send(validationErrorBody(parsed.error));
       }
-      const { name, email, password } = parsed.data;
-      const result = await auth.createUser(name, email, password, now());
+      const { name, email, password, role } = parsed.data;
+      const result = await auth.createUser(name, email, password, now(), role);
       if (result.status !== "created") {
         return sendCreateUserFailure(reply, result);
       }

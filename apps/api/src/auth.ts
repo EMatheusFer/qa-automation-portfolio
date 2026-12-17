@@ -42,11 +42,19 @@ export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 export const MAX_FAILED_LOGINS = 5;
 export const LOGIN_LOCK_MS = 15 * 60 * 1000;
 
+export type UserRole = "customer" | "admin";
+
 export interface PublicUser {
   id: string;
   name: string;
   email: string;
   createdAt: string;
+  /**
+   * Authorization role. Registration always creates a customer — there
+   * is no self-promotion path; admin accounts exist only when seeded
+   * through the test API (never in production) in this demo.
+   */
+  role: UserRole;
 }
 
 interface UserRecord extends PublicUser {
@@ -107,7 +115,13 @@ export function normalizeEmail(email: string): string {
 }
 
 function toPublicUser(user: UserRecord): PublicUser {
-  return { id: user.id, name: user.name, email: user.email, createdAt: user.createdAt };
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    createdAt: user.createdAt,
+    role: user.role,
+  };
 }
 
 /**
@@ -318,6 +332,7 @@ export class AuthStore {
     email: string,
     password: string,
     now: number,
+    role: UserRole = "customer",
   ): Promise<CreateUserResult> {
     const normalized = normalizeEmail(email);
     // Reserve before the async hash so two concurrent registrations with the
@@ -341,6 +356,7 @@ export class AuthStore {
         name: name.trim(),
         email: normalized,
         createdAt: new Date(now).toISOString(),
+        role,
         passwordHash,
         authVersion: 0,
       };
