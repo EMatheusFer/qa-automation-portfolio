@@ -134,6 +134,10 @@ export class CartStore {
     return [...cart.entries()].map(([productId, quantity]) => ({ productId, quantity }));
   }
 
+  quantityOf(userId: string, productId: string): number {
+    return this.cartsByUserId.get(userId)?.get(productId) ?? 0;
+  }
+
   /** Sets one line; quantity 0 removes it. */
   setItem(userId: string, productId: string, quantity: number): void {
     const cart = this.cartFor(userId);
@@ -152,6 +156,18 @@ export class CartStore {
 
   removeItem(userId: string, productId: string): void {
     this.setItem(userId, productId, 0);
+  }
+
+  /**
+   * Undo a removal: puts the line back exactly as it was, even when it
+   * now resolves as unavailable (out of stock, above stock, or the
+   * product is gone). Unlike `addItem` nothing is capped at stock —
+   * capping would silently change the quantity the user removed.
+   * Checkout still refuses unavailable lines, so restoring one can
+   * never charge for it.
+   */
+  restoreItem(userId: string, productId: string, quantity: number): void {
+    this.setItem(userId, productId, quantity);
   }
 
   merge(

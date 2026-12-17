@@ -4,11 +4,13 @@ import { useRoute, useRouter } from "vue-router";
 import { catalogApi, CatalogApiError, type CatalogProduct } from "../catalog/catalogApi";
 import { categoryLabels, loadProduct, type CatalogSource } from "../catalog/demoCatalog";
 import BaseButton from "../components/BaseButton.vue";
+import AddToCartFeedback from "../components/AddToCartFeedback.vue";
 import AppBreadcrumb, { type BreadcrumbItem } from "../components/AppBreadcrumb.vue";
 import CatalogSkeleton from "../components/CatalogSkeleton.vue";
 import EmptyState from "../components/EmptyState.vue";
 import FormAlert from "../components/FormAlert.vue";
 import ProductDetail, { type ProductDetailProduct } from "../components/ProductDetail.vue";
+import { useAddToCartFeedback } from "../composables/useAddToCartFeedback";
 import { useCart } from "../composables/useCart";
 import { useLocale } from "../composables/useLocale";
 import { clampQuantity } from "../product/productDetail";
@@ -24,13 +26,14 @@ const route = useRoute();
 const router = useRouter();
 const { locale, copy } = useLocale();
 const cart = useCart();
+const addFeedback = useAddToCartFeedback((p, q) => cart.add(p, q), locale);
 
 type ProductStatus = "loading" | "ready" | "not-found" | "error";
 const status = ref<ProductStatus>("loading");
 const product = ref<CatalogProduct | null>(null);
 const source = ref<CatalogSource>("api");
 const quantity = ref(1);
-const addedMessage = ref("");
+
 let loadGeneration = 0;
 
 const slug = computed(() => String(route.params.slug ?? ""));
@@ -77,7 +80,6 @@ const sourceLabel = computed(() =>
 async function load(): Promise<void> {
   const generation = ++loadGeneration;
   status.value = "loading";
-  addedMessage.value = "";
   try {
     const result = await loadProduct(catalogApi, slug.value);
     if (generation !== loadGeneration) return;
@@ -102,12 +104,7 @@ async function onAddToCart(amount: number): Promise<void> {
   if (!detail.value || !product.value) return;
   const units = clampQuantity(amount, detail.value.stock);
   if (units <= 0) return;
-  try {
-    await cart.add(product.value, units);
-    addedMessage.value = copy.value.product.added(units, detail.value.name);
-  } catch {
-    addedMessage.value = copy.value.cart.addError;
-  }
+  await addFeedback.add(product.value, units);
 }
 
 watch(slug, load, { immediate: true });
@@ -142,6 +139,7 @@ watch(locale, () => {
 
     <CatalogSkeleton
       v-if="status === 'loading'"
+      variant="detail"
       :label="copy.product.loading"
       test-id="product-loading"
     />
@@ -170,17 +168,19 @@ watch(locale, () => {
         :product="detail"
         :quantity="quantity"
         :locale="locale"
+        :adding="addFeedback.isAdding(detail.id)"
         @update:quantity="quantity = $event"
         @add-to-cart="onAddToCart"
       />
-      <p
-        v-if="addedMessage"
-        class="product-page__added"
-        data-testid="product-added"
-        aria-live="polite"
-      >
-        {{ addedMessage }}
-      </p>
+      <AddToCartFeedback
+        :message="addFeedback.feedback.value.message"
+        :variant="addFeedback.feedback.value.variant"
+        :nonce="addFeedback.feedback.value.nonce"
+        :locale="locale"
+        test-id="product-added"
+        view-cart-test-id="product-view-cart"
+        checkout-test-id="product-checkout"
+      />
     </template>
   </div>
 </template>

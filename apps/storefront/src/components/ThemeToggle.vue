@@ -1,28 +1,23 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { Theme } from "../composables/useTheme";
+import { messages, type Locale } from "../i18n/messages";
 
-const props = withDefaults(
-  defineProps<{ theme: Theme; locale?: "en" | "pt-BR"; testId?: string }>(),
-  { locale: "en", testId: "theme-toggle" },
-);
+const props = withDefaults(defineProps<{ theme: Theme; locale?: Locale; testId?: string }>(), {
+  locale: "en",
+  testId: "theme-toggle",
+});
 const emit = defineEmits<{ toggle: [] }>();
 
 // Visible text names the target theme; the accessible name starts with that
-// same text (WCAG label-in-name), in the active locale.
-const copy = computed(() =>
-  props.locale === "pt-BR"
-    ? {
-        visible: props.theme === "dark" ? "Claro" : "Escuro",
-        ariaLabel:
-          props.theme === "dark" ? "Claro: ativar tema claro" : "Escuro: ativar tema escuro",
-      }
-    : {
-        visible: props.theme === "dark" ? "Light" : "Dark",
-        ariaLabel:
-          props.theme === "dark" ? "Light: switch to light theme" : "Dark: switch to dark theme",
-      },
-);
+// same text (WCAG label-in-name), in the active locale. Copy lives in
+// messages.ts like every other user-facing string.
+const copy = computed(() => {
+  const header = messages[props.locale].header;
+  return props.theme === "dark"
+    ? { visible: header.themeLight, ariaLabel: header.themeLightAction }
+    : { visible: header.themeDark, ariaLabel: header.themeDarkAction };
+});
 </script>
 
 <template>

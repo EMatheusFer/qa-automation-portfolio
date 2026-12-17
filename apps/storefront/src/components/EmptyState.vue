@@ -13,6 +13,10 @@ withDefaults(
     actionLabel?: string;
     testId?: string;
     actionTestId?: string;
+    /** Test id for the heading, so a view can move focus here when
+        this state replaces the content the user was interacting with
+        (the heading is already tabindex="-1"). */
+    headingTestId?: string;
     /** 1 when this state is the whole page (product not found), so the
         page keeps exactly one h1 and the router focus target exists. */
     headingLevel?: 1 | 2;
@@ -22,6 +26,7 @@ withDefaults(
     actionLabel: undefined,
     testId: undefined,
     actionTestId: undefined,
+    headingTestId: undefined,
     headingLevel: 2,
   },
 );
@@ -49,13 +54,14 @@ const emit = defineEmits<{ action: [] }>();
     <component
       :is="`h${headingLevel}`"
       class="empty-state__title"
-      :tabindex="headingLevel === 1 ? -1 : undefined"
+      :tabindex="-1"
+      :data-testid="headingTestId"
       >{{ title }}</component
     >
     <p v-if="description" class="empty-state__description">{{ description }}</p>
     <BaseButton
       v-if="actionLabel"
-      variant="secondary"
+      variant="primary"
       :test-id="actionTestId"
       @click="emit('action')"
     >

@@ -47,6 +47,16 @@ describe("cartApi", () => {
     });
   });
 
+  it("restores a removed line through the restore endpoint, quantity untouched", async () => {
+    const fetchFn = vi.fn(async () => jsonResponse(200, cartBody));
+    const api = createCartApi(fetchFn as unknown as typeof fetch, "http://api.test");
+    await api.restore("prod_smart_ring", 5);
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://api.test/api/cart/items/prod_smart_ring/restore");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({ quantity: 5 });
+  });
+
   it("sends no JSON content type on bodyless requests", async () => {
     const fetchFn = vi.fn(async () => jsonResponse(200, cartBody));
     const api = createCartApi(fetchFn as unknown as typeof fetch, "http://api.test");

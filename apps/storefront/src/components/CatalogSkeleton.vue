@@ -10,14 +10,27 @@ withDefaults(
     label: string;
     count?: number;
     testId?: string;
+    /** "detail" mirrors the product page (media + text column). */
+    variant?: "grid" | "detail";
   }>(),
-  { count: 8, testId: "catalog-loading" },
+  { count: 8, testId: "catalog-loading", variant: "grid" },
 );
 </script>
 
 <template>
   <div class="catalog-skeleton" role="status" :aria-label="label" :data-testid="testId">
-    <div class="catalog-skeleton__grid" aria-hidden="true">
+    <div v-if="variant === 'detail'" class="catalog-skeleton__detail" aria-hidden="true">
+      <div class="catalog-skeleton__media" />
+      <div class="catalog-skeleton__detail-body">
+        <div class="catalog-skeleton__line catalog-skeleton__line--short" />
+        <div class="catalog-skeleton__line catalog-skeleton__line--title" />
+        <div class="catalog-skeleton__line catalog-skeleton__line--medium" />
+        <div class="catalog-skeleton__line" />
+        <div class="catalog-skeleton__line catalog-skeleton__line--medium" />
+        <div class="catalog-skeleton__line catalog-skeleton__line--action" />
+      </div>
+    </div>
+    <div v-else class="catalog-skeleton__grid" aria-hidden="true">
       <div v-for="index in count" :key="index" class="catalog-skeleton__card">
         <div class="catalog-skeleton__media" />
         <div class="catalog-skeleton__line catalog-skeleton__line--short" />
@@ -60,6 +73,28 @@ withDefaults(
 }
 .catalog-skeleton__line--medium {
   width: 65%;
+}
+.catalog-skeleton__detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: var(--space-8);
+  align-items: start;
+}
+.catalog-skeleton__detail-body {
+  display: grid;
+  gap: var(--space-3);
+}
+.catalog-skeleton__line--title {
+  height: 2.25rem;
+}
+.catalog-skeleton__line--action {
+  width: 12rem;
+  height: 3.25rem;
+}
+@media (max-width: 48rem) {
+  .catalog-skeleton__detail {
+    grid-template-columns: 1fr;
+  }
 }
 .catalog-skeleton__label {
   margin: var(--space-4) 0 0;

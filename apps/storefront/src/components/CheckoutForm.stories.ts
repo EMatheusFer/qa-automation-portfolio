@@ -15,3 +15,5 @@ export const Default: Story = {};
 export const Portuguese: Story = { args: { locale: "pt-BR" } };
 export const Submitting: Story = { args: { submitting: true } };
 export const Mobile: Story = { globals: { viewport: { value: "mobile" } } };
+export const WithTotal: Story = { args: { totalCents: 12999 } };
+export const WithTotalPortuguese: Story = { args: { locale: "pt-BR", totalCents: 12999 } };

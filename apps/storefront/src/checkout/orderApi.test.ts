@@ -34,6 +34,7 @@ describe("orderApi", () => {
       fullName: "Matheus Ferreira",
       email: "matheus@example.com",
       addressLine: "Rua das Flores, 123",
+      addressLine2: "",
       city: "Teresópolis",
       state: "RJ",
       postalCode: "25960-000",

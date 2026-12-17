@@ -64,3 +64,7 @@ export const Mobile: Story = {
   args: { search: "headphones", showClear: true },
   globals: { viewport: { value: "mobile" } },
 };
+export const MobileCollapsedWithChips: Story = {
+  args: { search: "lamp", category: "home", minPriceCents: 5000, showClear: true },
+  globals: { viewport: { value: "mobile" } },
+};

@@ -36,6 +36,25 @@ describe("messages", () => {
     expect(messages["pt-BR"].header.cartLinkLabel(3)).toBe("Carrinho, 3 itens");
   });
 
+  it("names each unavailable cart state and the summary action, in both locales", () => {
+    expect(messages.en.cart.outOfStockBadge).toBe("Out of stock");
+    expect(messages.en.cart.insufficientBadge(3)).toBe("Only 3 in stock");
+    expect(messages.en.cart.unavailable).toBe("Unavailable");
+    expect(messages["pt-BR"].cart.outOfStockBadge).toBe("Sem estoque");
+    expect(messages["pt-BR"].cart.insufficientBadge(3)).toBe("Só 3 em estoque");
+    expect(messages["pt-BR"].cart.unavailable).toBe("Indisponível");
+    expect(messages.en.cart.unavailableWarning(1)).toContain("Remove it or lower its quantity");
+    expect(messages.en.cart.unavailableWarning(2)).toContain(
+      "Remove them or lower their quantities",
+    );
+    expect(messages["pt-BR"].cart.unavailableWarning(1)).toContain(
+      "Remova-o ou diminua a quantidade",
+    );
+    expect(messages["pt-BR"].cart.unavailableWarning(2)).toContain(
+      "Remova-os ou diminua as quantidades",
+    );
+  });
+
   it("greets the signed-in user by first name, in both locales", () => {
     expect(messages.en.header.greeting("Matheus")).toBe("Hi, Matheus");
     expect(messages["pt-BR"].header.greeting("Matheus")).toBe("Olá, Matheus");

@@ -5,9 +5,12 @@ import { catalogApi, type CatalogProduct } from "../catalog/catalogApi";
 import { DEFAULT_CATALOG_PARAMS } from "../catalog/catalogQuery";
 import { categoryLabels, loadCatalogPage, type CatalogSource } from "../catalog/demoCatalog";
 import BaseButton from "../components/BaseButton.vue";
+import AddToCartFeedback from "../components/AddToCartFeedback.vue";
 import CatalogSkeleton from "../components/CatalogSkeleton.vue";
+import EmptyState from "../components/EmptyState.vue";
 import FormAlert from "../components/FormAlert.vue";
 import ProductCard, { type ProductCardProduct } from "../components/ProductCard.vue";
+import { useAddToCartFeedback } from "../composables/useAddToCartFeedback";
 import { useCart } from "../composables/useCart";
 import { useLocale } from "../composables/useLocale";
 
@@ -20,6 +23,7 @@ import { useLocale } from "../composables/useLocale";
  */
 const { locale, copy } = useLocale();
 const cart = useCart();
+const addFeedback = useAddToCartFeedback((p, q) => cart.add(p, q), locale);
 
 type HomeStatus = "loading" | "ready" | "error";
 const status = ref<HomeStatus>("loading");
@@ -58,7 +62,7 @@ async function load(): Promise<void> {
 
 function onAddToCart(productId: string): void {
   const product = featured.value.find((candidate) => candidate.id === productId);
-  if (product) void cart.add(product, 1).catch(() => undefined);
+  if (product) void addFeedback.add(product, 1);
 }
 
 onMounted(load);
@@ -96,12 +100,37 @@ onMounted(load);
       <BaseButton test-id="home-retry" @click="load">{{ copy.home.retry }}</BaseButton>
     </div>
 
-    <ul v-else-if="visibleProducts.length" class="home__grid" data-testid="product-grid">
-      <li v-for="product in visibleProducts" :key="product.id">
-        <ProductCard :product="product" :locale="locale" @add-to-cart="onAddToCart" />
-      </li>
-    </ul>
-    <p v-else class="home__empty" data-testid="empty-state">{{ copy.home.empty }}</p>
+    <template v-else-if="visibleProducts.length">
+      <AddToCartFeedback
+        class="home__feedback"
+        :message="addFeedback.feedback.value.message"
+        :variant="addFeedback.feedback.value.variant"
+        :nonce="addFeedback.feedback.value.nonce"
+        :locale="locale"
+        test-id="home-add-feedback"
+        view-cart-test-id="home-view-cart"
+        checkout-test-id="home-checkout"
+      />
+      <ul class="home__grid" data-testid="product-grid">
+        <li v-for="product in visibleProducts" :key="product.id">
+          <ProductCard
+            :product="product"
+            :locale="locale"
+            :adding="addFeedback.isAdding(product.id)"
+            @add-to-cart="onAddToCart"
+          />
+        </li>
+      </ul>
+    </template>
+    <EmptyState
+      v-else
+      :title="copy.home.emptyTitle"
+      :description="copy.home.emptyText"
+      :action-label="copy.home.browseCatalog"
+      test-id="empty-state"
+      action-test-id="home-empty-browse"
+      @action="$router.push('/catalog')"
+    />
   </div>
 </template>
 
@@ -162,6 +191,9 @@ onMounted(load);
   justify-items: start;
   gap: var(--space-4);
   margin-top: var(--space-6);
+}
+.home__feedback {
+  margin-bottom: var(--space-4);
 }
 .home__empty {
   margin-top: var(--space-6);

@@ -42,6 +42,7 @@ export interface ShippingAddress {
   fullName: string;
   email: string;
   addressLine: string;
+  addressLine2?: string;
   city: string;
   state: string;
   postalCode: string;

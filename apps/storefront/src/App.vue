@@ -95,6 +95,8 @@ onBeforeUnmount(() => {
       :signing-out="signingOut"
       :sign-out-error="signOutError"
       :retrying-session="retryingSession"
+      :current-path="route.path"
+      :compact="route.path === '/checkout'"
       @set-theme="setTheme"
       @set-locale="setLocale"
       @sign-out="onSignOut"

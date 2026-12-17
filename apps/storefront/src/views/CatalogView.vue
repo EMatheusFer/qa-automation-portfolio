@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useCatalogPage } from "../catalog/useCatalog";
 import { categoryLabels } from "../catalog/demoCatalog";
+import AddToCartFeedback from "../components/AddToCartFeedback.vue";
 import CatalogFilters from "../components/CatalogFilters.vue";
 import CatalogSkeleton from "../components/CatalogSkeleton.vue";
 import EmptyState from "../components/EmptyState.vue";
@@ -10,6 +11,7 @@ import FormAlert from "../components/FormAlert.vue";
 import BasePagination from "../components/BasePagination.vue";
 import BaseButton from "../components/BaseButton.vue";
 import ProductCard, { type ProductCardProduct } from "../components/ProductCard.vue";
+import { useAddToCartFeedback } from "../composables/useAddToCartFeedback";
 import { useCart } from "../composables/useCart";
 import { useLocale } from "../composables/useLocale";
 
@@ -22,6 +24,7 @@ import { useLocale } from "../composables/useLocale";
 const router = useRouter();
 const { locale, copy } = useLocale();
 const cart = useCart();
+const addFeedback = useAddToCartFeedback((p, q) => cart.add(p, q), locale);
 const catalog = useCatalogPage({ router, locale });
 
 watch(locale, () => catalog.refreshForLocale());
@@ -53,7 +56,7 @@ const showingText = computed(() => {
 
 function onAddToCart(productId: string): void {
   const product = catalog.products.value.find((candidate) => candidate.id === productId);
-  if (product) void cart.add(product, 1).catch(() => undefined);
+  if (product) void addFeedback.add(product, 1);
 }
 
 async function onPageChange(page: number): Promise<void> {
@@ -123,6 +126,29 @@ async function onClearFilters(): Promise<void> {
       <template v-if="catalog.status.value === 'ready'">{{ showingText }}</template>
     </p>
 
+    <p
+      v-if="catalog.refreshing.value"
+      class="catalog__refreshing"
+      data-testid="catalog-refreshing"
+      aria-live="polite"
+    >
+      {{ copy.catalog.refreshing }}
+    </p>
+    <AddToCartFeedback
+      v-if="catalog.status.value === 'ready'"
+      class="catalog__feedback"
+      :message="addFeedback.feedback.value.message"
+      :variant="addFeedback.feedback.value.variant"
+      :nonce="addFeedback.feedback.value.nonce"
+      :locale="locale"
+      test-id="catalog-add-feedback"
+      view-cart-test-id="catalog-view-cart"
+      checkout-test-id="catalog-checkout"
+    />
+
+    <!-- Refreshing keeps the grid at full contrast: fading clickable
+         cards with opacity would drop text below WCAG AA. The
+         aria-busy state and the refreshing note carry the state. -->
     <section
       class="catalog__body"
       :aria-busy="catalog.status.value === 'loading' || catalog.refreshing.value"
@@ -145,7 +171,12 @@ async function onClearFilters(): Promise<void> {
       <template v-else>
         <ul v-if="visibleProducts.length" class="catalog__grid" data-testid="catalog-grid">
           <li v-for="product in visibleProducts" :key="product.id">
-            <ProductCard :product="product" :locale="locale" @add-to-cart="onAddToCart" />
+            <ProductCard
+              :product="product"
+              :locale="locale"
+              :adding="addFeedback.isAdding(product.id)"
+              @add-to-cart="onAddToCart"
+            />
           </li>
         </ul>
         <EmptyState
@@ -216,6 +247,15 @@ async function onClearFilters(): Promise<void> {
 }
 .catalog__results:focus {
   outline: none;
+}
+.catalog__refreshing {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.catalog__feedback {
+  margin-bottom: var(--space-4);
 }
 .catalog__grid {
   display: grid;

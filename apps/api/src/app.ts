@@ -132,6 +132,10 @@ const testResetTokenBodySchema = z.strictObject({ email: emailSchema });
 // adding/merging requires at least one unit.
 const cartQuantitySchema = z.number().int().min(0).max(MAX_CART_QUANTITY);
 const setCartItemBodySchema = z.strictObject({ quantity: cartQuantitySchema });
+// Undoing a removal restores the exact previous quantity (>= 1).
+const restoreCartItemBodySchema = z.strictObject({
+  quantity: z.number().int().min(1).max(MAX_CART_QUANTITY),
+});
 const addCartItemBodySchema = z.strictObject({
   productId: z.string().trim().min(1).max(100),
   quantity: z.number().int().min(1).max(MAX_CART_QUANTITY).default(1),
@@ -140,19 +144,35 @@ const addCartItemBodySchema = z.strictObject({
 // the API — the storefront validates it locally (Luhn/expiry) and sends
 // only last-4 + expiry, so there is no PAN to store, log or leak.
 const checkoutBodySchema = z.strictObject({
-  shippingAddress: z.strictObject({
-    fullName: nameSchema,
-    email: emailSchema,
-    addressLine: z.string().trim().min(1).max(200),
-    city: z.string().trim().min(1).max(100),
-    state: z.string().trim().min(1).max(100),
-    postalCode: z.string().trim().min(3).max(20),
-    country: z
-      .string()
-      .trim()
-      .toUpperCase()
-      .regex(/^[A-Z]{2}$/),
-  }),
+  shippingAddress: z
+    .strictObject({
+      fullName: nameSchema,
+      email: emailSchema,
+      addressLine: z.string().trim().min(1).max(200),
+      // Optional line: "" (or whitespace) means absent, not invalid —
+      // clients that always send the field must not fail checkout.
+      addressLine2: z
+        .string()
+        .trim()
+        .max(200)
+        .optional()
+        .transform((value) => (value ? value : undefined)),
+      city: z.string().trim().min(1).max(100),
+      // Optional only where a state/province is not part of the postal
+      // address (mirrors STATE_OPTIONAL_COUNTRIES in the storefront);
+      // the refine below enforces it for the other countries.
+      state: z.string().trim().max(100).default(""),
+      postalCode: z.string().trim().min(3).max(20),
+      country: z
+        .string()
+        .trim()
+        .toUpperCase()
+        .regex(/^[A-Z]{2}$/),
+    })
+    .refine(
+      (address) => ["PT", "ES", "DE", "GB"].includes(address.country) || address.state.length > 0,
+      { message: "State is required for this country.", path: ["state"] },
+    ),
   payment: z.strictObject({
     method: z.literal("card"),
     last4: z.string().regex(/^\d{4}$/),
@@ -665,18 +685,30 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const { quantity } = parsed.data;
       if (quantity > 0) {
         const product = stores.catalog.findByIdOrSlug(request.params.productId);
-        if (!product) {
-          return reply.code(404).send(errorBody("PRODUCT_NOT_FOUND", "Product not found."));
+        const storedId = product?.id ?? request.params.productId;
+        // Lowering a line that already sits above the current stock
+        // (or whose product sold out / was removed after it entered
+        // the cart) always succeeds: moving towards availability must
+        // never be blocked step by step (5 -> 4 -> 3 -> 2 at stock 2).
+        // Re-setting the quantity the line already has is likewise a
+        // no-op success, even when the line is currently unavailable:
+        // PUT is idempotent, so a retry must not turn into a 409.
+        // Only growing a line — or creating one — is stock-checked.
+        const isReductionOrSame = quantity <= stores.cart.quantityOf(user.id, storedId);
+        if (!isReductionOrSame) {
+          if (!product) {
+            return reply.code(404).send(errorBody("PRODUCT_NOT_FOUND", "Product not found."));
+          }
+          if (product.stock <= 0) {
+            return reply.code(409).send(errorBody("OUT_OF_STOCK", "This product is out of stock."));
+          }
+          if (quantity > product.stock) {
+            return reply
+              .code(409)
+              .send(errorBody("INSUFFICIENT_STOCK", "Quantity exceeds the available stock."));
+          }
         }
-        if (product.stock <= 0) {
-          return reply.code(409).send(errorBody("OUT_OF_STOCK", "This product is out of stock."));
-        }
-        if (quantity > product.stock) {
-          return reply
-            .code(409)
-            .send(errorBody("INSUFFICIENT_STOCK", "Quantity exceeds the available stock."));
-        }
-        stores.cart.setItem(user.id, product.id, quantity);
+        stores.cart.setItem(user.id, storedId, quantity);
       } else {
         // Removing never requires the product to still exist.
         stores.cart.removeItem(user.id, request.params.productId);
@@ -693,6 +725,40 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const user = requireUser(request, reply, stores.auth);
       if (!user) return reply;
       stores.cart.removeItem(user.id, request.params.productId);
+      return { data: { cart: resolvedCartFor(stores.catalog, stores.cart, user.id) } };
+    },
+  );
+
+  // Undo a removal: restore the line exactly as it was, resolving as
+  // unavailable when the product sold out, stock dropped below the
+  // quantity, or the product is gone. `POST /items` cannot do this —
+  // it rightly rejects out-of-stock/unknown products and caps at
+  // stock, which would lose or silently shrink the removed line.
+  // Deliberately no tombstone: the server does not record removals or
+  // demand proof one happened, it trusts the client's quantity
+  // (bounded by the schema). That is safe here because restore only
+  // ever writes to the caller's own cart, an unavailable line is
+  // never charged (checkout refuses it), and the guest-cart merge
+  // already lets a client put unavailable lines in its own cart the
+  // same way — a tombstone would add state and expiry rules to
+  // protect against a user editing their own cart.
+  app.post<{ Params: { productId: string } }>(
+    "/api/cart/items/:productId/restore",
+    async (request, reply) => {
+      const stores = storesFor(request, reply);
+      if (!stores) return reply;
+      const user = requireUser(request, reply, stores.auth);
+      if (!user) return reply;
+      const parsed = restoreCartItemBodySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send(validationErrorBody(parsed.error));
+      }
+      const product = stores.catalog.findByIdOrSlug(request.params.productId);
+      stores.cart.restoreItem(
+        user.id,
+        product?.id ?? request.params.productId,
+        parsed.data.quantity,
+      );
       return { data: { cart: resolvedCartFor(stores.catalog, stores.cart, user.id) } };
     },
   );

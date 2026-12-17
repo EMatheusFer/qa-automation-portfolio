@@ -45,3 +45,21 @@ export const SlugTaken: Story = {
 };
 export const Portuguese: Story = { args: { locale: "pt-BR", submitLabel: "Criar produto" } };
 export const Mobile: Story = { globals: { viewport: { value: "mobile" } } };
+export const SlugChangedWarning: Story = {
+  args: {
+    submitLabel: "Save changes",
+    editingSlug: "halo-desk-lamp",
+    initial: {
+      slug: "halo-lamp-v2",
+      nameEn: "Halo Desk Lamp",
+      namePt: "Luminária de mesa Halo",
+      descriptionEn: "Adjustable light.",
+      descriptionPt: "Luz ajustável.",
+      category: "home",
+      price: "59.99",
+      stock: "42",
+      rating: "4.6",
+    },
+  },
+};
+export const Saving: Story = { args: { submitting: true } };

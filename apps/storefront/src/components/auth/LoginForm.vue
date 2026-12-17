@@ -65,16 +65,30 @@ function fieldError(key: ValidationErrorKey | undefined): string | undefined {
 const emailFieldError = computed(() => fieldError(errors.email) ?? props.emailError);
 const passwordFieldError = computed(() => fieldError(errors.password) ?? props.passwordError);
 
-function onEmailInput() {
-  errors.email = undefined;
-  if (props.emailError) emit("clear-field-error", "email");
+// Blur validates once visited (tabbing through empty counts); typing
+// only clears an error when the
+// new value is actually valid (server field errors included).
+function onEmailInput(value: string) {
+  if (errors.email || props.emailError) {
+    errors.email = validateEmail(value);
+    if (!errors.email && props.emailError) emit("clear-field-error", "email");
+  }
 }
-function onPasswordInput() {
-  errors.password = undefined;
-  if (props.passwordError) emit("clear-field-error", "password");
+function onPasswordInput(value: string) {
+  if (errors.password || props.passwordError) {
+    errors.password = validateLoginPassword(value);
+    if (!errors.password && props.passwordError) emit("clear-field-error", "password");
+  }
+}
+function onEmailBlur() {
+  errors.email = validateEmail(email.value);
+}
+function onPasswordBlur() {
+  errors.password = validateLoginPassword(password.value);
 }
 
 function onSubmit() {
+  if (props.submitting) return;
   errors.email = validateEmail(email.value);
   errors.password = validateLoginPassword(password.value);
   if (errors.email || errors.password) {
@@ -116,6 +130,7 @@ defineExpose({ focusFormError, focusField });
       </FormAlert>
 
       <form class="auth-form" data-testid="login-form" novalidate @submit.prevent="onSubmit">
+        <p class="auth-required-note">{{ copy.auth.requiredNote }}</p>
         <BaseInput
           ref="emailRef"
           v-model="email"
@@ -126,9 +141,10 @@ defineExpose({ focusFormError, focusField });
           required
           :placeholder="copy.auth.emailPlaceholder"
           :error="emailFieldError"
-          :disabled="submitting"
+          :readonly="submitting"
           test-id="login-email"
           @update:model-value="onEmailInput"
+          @blur="onEmailBlur"
         />
         <PasswordInput
           ref="passwordRef"
@@ -139,16 +155,17 @@ defineExpose({ focusFormError, focusField });
           required
           :locale="locale"
           :error="passwordFieldError"
-          :disabled="submitting"
+          :readonly="submitting"
           test-id="login-password"
           @update:model-value="onPasswordInput"
+          @blur="onPasswordBlur"
         />
         <div class="auth-form__row">
           <BaseCheckbox
             v-model="rememberMe"
             :label="copy.login.rememberMe"
             name="rememberMe"
-            :disabled="submitting"
+            :readonly="submitting"
             test-id="login-remember-me"
           />
           <RouterLink

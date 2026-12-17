@@ -37,8 +37,19 @@ const props = withDefaults(
     signingOut?: boolean;
     signOutError?: string;
     retryingSession?: boolean;
+    /** Current route path, for aria-current on Catalog/Admin/Cart. */
+    currentPath?: string;
+    /** Reduced header for checkout: no tagline/catalog distraction.
+        Theme/language stay exactly where they are (Matheus' call). */
+    compact?: boolean;
   }>(),
-  { signingOut: false, signOutError: undefined, retryingSession: false },
+  {
+    signingOut: false,
+    signOutError: undefined,
+    retryingSession: false,
+    currentPath: undefined,
+    compact: false,
+  },
 );
 const emit = defineEmits<{
   "set-theme": [theme: Theme];
@@ -74,27 +85,39 @@ watch(
   },
 );
 
+const catalogCurrent = computed(
+  () => props.currentPath === "/catalog" || props.currentPath?.startsWith("/products/"),
+);
+const adminCurrent = computed(() => props.currentPath === "/admin");
+const cartCurrent = computed(() => props.currentPath === "/cart");
+
 function onToggleTheme() {
   emit("set-theme", props.theme === "dark" ? "light" : "dark");
 }
 </script>
 
 <template>
-  <header ref="header" class="app-header">
+  <header ref="header" class="app-header" :class="{ 'app-header--compact': compact }">
     <div class="app-header__bar">
       <div>
         <RouterLink class="app-header__brand" to="/" data-testid="store-brand">
           QA STORE
         </RouterLink>
-        <p class="app-header__tagline">{{ copy.app.tagline }}</p>
+        <p v-if="!compact" class="app-header__tagline">{{ copy.app.tagline }}</p>
       </div>
 
       <div class="app-header__actions">
-        <RouterLink class="app-header__link" to="/catalog" data-testid="header-catalog">
+        <RouterLink
+          v-if="!compact"
+          class="app-header__link"
+          to="/catalog"
+          :aria-current="catalogCurrent ? 'page' : undefined"
+          data-testid="header-catalog"
+        >
           {{ copy.header.catalog }}
         </RouterLink>
 
-        <CartLink :locale="locale" :count="cartCount" />
+        <CartLink :locale="locale" :count="cartCount" :current="cartCurrent" />
 
         <!-- Visitor preferences: discreet controls, no account needed.
              Signed-in users find theme/language inside the user menu. -->
@@ -155,6 +178,7 @@ function onToggleTheme() {
               v-if="user.role === 'admin'"
               class="app-header__link"
               to="/admin"
+              :aria-current="adminCurrent ? 'page' : undefined"
               data-testid="header-admin"
             >
               {{ copy.header.admin }}
@@ -321,6 +345,32 @@ function onToggleTheme() {
 .app-header__link:focus-visible {
   outline: 2px solid var(--color-text);
   outline-offset: 2px;
+}
+.app-header__link[aria-current="page"] {
+  background: var(--color-surface-elevated);
+  box-shadow: inset 0 -3px 0 var(--color-text);
+}
+.app-header--compact .app-header__bar {
+  padding-block: var(--space-2);
+}
+@media (max-width: 40rem) {
+  /* Compact mobile header: tagline drops, one tighter row of actions. */
+  .app-header__tagline {
+    display: none;
+  }
+  .app-header__bar {
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+  }
+  .app-header__brand {
+    font-size: var(--text-lg);
+  }
+  .app-header__actions {
+    gap: var(--space-1);
+  }
+  .app-header__link {
+    padding-inline: var(--space-2);
+  }
 }
 .app-header__alert {
   padding: 0 max(var(--space-4), calc((100vw - var(--container-max)) / 2)) var(--space-4);

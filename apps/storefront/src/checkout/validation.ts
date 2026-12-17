@@ -10,6 +10,8 @@ export interface CheckoutValues {
   fullName: string;
   email: string;
   addressLine: string;
+  /** Optional apartment/suite line; empty string when unused. */
+  addressLine2: string;
   city: string;
   state: string;
   postalCode: string;
@@ -26,6 +28,7 @@ export const CHECKOUT_FIELDS: CheckoutField[] = [
   "fullName",
   "email",
   "addressLine",
+  "addressLine2",
   "city",
   "state",
   "postalCode",
@@ -85,6 +88,36 @@ export function isExpired(expiryMonth: number, expiryYear: number, now: Date): b
   return Date.UTC(expiryYear, expiryMonth, 1) <= now.getTime();
 }
 
+/**
+ * Countries in the checkout list where a state/province is not part of
+ * a normal postal address, so the field is optional there (it stays
+ * required for US/BR/CA/AU, where carriers expect it).
+ */
+export const STATE_OPTIONAL_COUNTRIES = new Set(["PT", "ES", "DE", "GB"]);
+
+export function isStateRequired(country: string): boolean {
+  return !STATE_OPTIONAL_COUNTRIES.has(country.toUpperCase());
+}
+
+/** Groups card digits in fours while typing: "424242" -> "4242 42". */
+export function formatCardNumber(value: string): string {
+  const digits = value.replace(/\D/g, "").slice(0, 19);
+  return digits.replace(/(\d{4})(?=\d)/g, "$1 ");
+}
+
+/**
+ * Formats expiry as MM/YY while typing, accepting continuous digits:
+ * "1" -> "1", "12" -> "12/", "123" -> "12/3", "1230" -> "12/30".
+ * A first digit above 1 gets a leading zero ("3" -> "03/"), the way
+ * card fields commonly help instead of rejecting.
+ */
+export function formatCardExpiry(value: string): string {
+  let digits = value.replace(/\D/g, "").slice(0, 4);
+  if (digits.length === 1 && Number(digits) > 1) digits = `0${digits}`;
+  if (digits.length <= 2) return digits.length === 2 ? `${digits}/` : digits;
+  return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+}
+
 export function validateCheckout(
   values: CheckoutValues,
   now: Date = new Date(),
@@ -96,7 +129,7 @@ export function validateCheckout(
   required("fullName");
   required("addressLine");
   required("city");
-  required("state");
+  if (isStateRequired(values.country)) required("state");
   required("country");
 
   if (!values.email.trim()) errors.email = "required";
@@ -125,6 +158,15 @@ export function validateCheckout(
   return errors;
 }
 
+/** Validates one field in context (blur validation, error clearing). */
+export function validateCheckoutField(
+  values: CheckoutValues,
+  field: CheckoutField,
+  now: Date = new Date(),
+): CheckoutErrorKey | undefined {
+  return validateCheckout(values, now)[field];
+}
+
 export function firstInvalidField(errors: CheckoutErrorKeys): CheckoutField | undefined {
   return CHECKOUT_FIELDS.find((field) => errors[field] !== undefined);
 }
@@ -138,6 +180,7 @@ export function toCheckoutPayload(values: CheckoutValues) {
       fullName: values.fullName.trim(),
       email: values.email.trim(),
       addressLine: values.addressLine.trim(),
+      ...(values.addressLine2.trim() ? { addressLine2: values.addressLine2.trim() } : {}),
       city: values.city.trim(),
       state: values.state.trim(),
       postalCode: values.postalCode.trim(),

@@ -59,6 +59,8 @@ export interface CartStore {
   add: (product: CatalogProduct, quantity?: number) => Promise<void>;
   setQuantity: (line: CartLine, quantity: number) => Promise<void>;
   remove: (line: CartLine) => Promise<void>;
+  /** Undo a removal: puts the line back with its previous quantity. */
+  restore: (line: CartLine) => Promise<void>;
   refresh: () => Promise<void>;
   clearOperationError: () => void;
 }
@@ -106,6 +108,8 @@ export function createCartStore(deps: CartStoreDeps = {}): CartStore {
   let generation = 0;
 
   const totals = computed(() => cartTotals(lines.value));
+  // Header badge: total units in the cart, unavailable included —
+  // the same number the cart summary shows (see cartTotals).
   const count = computed(() => totals.value.totalQuantity);
 
   function persistGuest(): void {
@@ -222,6 +226,27 @@ export function createCartStore(deps: CartStoreDeps = {}): CartStore {
     renderGuest();
   }
 
+  async function restore(line: CartLine): Promise<void> {
+    if (mode.value === "account" && status.value !== "error") {
+      // Not `api.add`: add rejects out-of-stock (409) and unknown
+      // (404) products and caps insufficient lines at stock, so undo
+      // would fail or silently shrink the line. Restore puts it back
+      // exactly as removed, resolving as unavailable when it is.
+      await accountOperation(() => api.restore(line.productId, line.quantity));
+      return;
+    }
+    if (!guestItems.value.some((item) => item.productId === line.productId)) {
+      guestItems.value = [
+        ...guestItems.value,
+        // A not-found guest line keeps its slug; fall back to the id
+        // (catalog lookup accepts both) instead of dropping the undo.
+        { productId: line.productId, slug: line.slug ?? line.productId, quantity: line.quantity },
+      ];
+      persistGuest();
+      renderGuest();
+    }
+  }
+
   async function refresh(): Promise<void> {
     if (mode.value === "account") await syncAccount();
     else await loadGuest();
@@ -242,6 +267,7 @@ export function createCartStore(deps: CartStoreDeps = {}): CartStore {
     add,
     setQuantity,
     remove,
+    restore,
     refresh,
     clearOperationError,
   };

@@ -13,6 +13,8 @@ const props = withDefaults(
     hint?: string;
     error?: string;
     disabled?: boolean;
+    /** Focusable but not toggleable (e.g. while submitting). */
+    readonly?: boolean;
     required?: boolean;
     name?: string;
     testId?: string;
@@ -21,12 +23,21 @@ const props = withDefaults(
     hint: undefined,
     error: undefined,
     disabled: false,
+    readonly: false,
     required: false,
     name: undefined,
     testId: undefined,
   },
 );
 const emit = defineEmits<{ "update:modelValue": [value: boolean] }>();
+function onChange(event: Event) {
+  const input = event.target as HTMLInputElement;
+  if (props.readonly) {
+    input.checked = props.modelValue;
+    return;
+  }
+  emit("update:modelValue", input.checked);
+}
 const inputId = useId();
 const describedBy = computed(() => {
   const ids: string[] = [];
@@ -46,11 +57,12 @@ const describedBy = computed(() => {
         :checked="modelValue"
         :name="name"
         :disabled="disabled"
+        :aria-disabled="readonly || undefined"
         :required="required"
         :aria-invalid="error ? true : undefined"
         :aria-describedby="describedBy"
         :data-testid="testId"
-        @change="emit('update:modelValue', ($event.target as HTMLInputElement).checked)"
+        @change="onChange"
       />
       <span class="base-checkbox__label">{{ label }}</span>
     </label>

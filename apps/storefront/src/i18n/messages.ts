@@ -48,6 +48,8 @@ const en = {
     theme: "Theme",
     themeLight: "Light",
     themeDark: "Dark",
+    themeLightAction: "Light: switch to light theme",
+    themeDarkAction: "Dark: switch to dark theme",
     english: "English",
     portuguese: "Português",
     cartLinkLabel: (count: number) =>
@@ -57,12 +59,22 @@ const en = {
     retrySession: "Retry",
     signOutError: "We could not sign you out. Check your connection and try again.",
   },
+  quantity: {
+    label: "Quantity",
+    shortLabel: "Qty",
+    decrease: "Decrease quantity",
+    increase: "Increase quantity",
+    decreaseNamed: (name: string) => `Decrease quantity: ${name}`,
+    increaseNamed: (name: string) => `Increase quantity: ${name}`,
+  },
   home: {
     heading: "Featured products",
     intro:
       "A testable demo store: browse the full catalog with search, filters, sorting and pagination, in English or Portuguese, light or dark.",
     browseCatalog: "Browse the catalog",
     empty: "No featured products right now.",
+    emptyTitle: "No featured products right now",
+    emptyText: "Browse the full catalog to see everything in the store.",
     loading: "Loading products…",
     errorTitle: "We could not load the featured products",
     errorText: "The server answered with an error. Try again in a moment.",
@@ -106,6 +118,15 @@ const en = {
     retry: "Try again",
     demoNotice:
       "The API could not be reached, so you are seeing the demo catalog. Search and filters still work; retry to load live data.",
+    filtersToggle: (count: number) =>
+      count === 0 ? "Filters" : count === 1 ? "Filters (1 active)" : `Filters (${count} active)`,
+    applyFilters: "Apply filters",
+    activeFiltersLabel: "Active filters",
+    removeFilter: (label: string) => `Remove filter: ${label}`,
+    searchChip: (term: string) => `Search: ${term}`,
+    categoryChip: (label: string) => `Category: ${label}`,
+    priceChip: (range: string) => `Price: ${range}`,
+    refreshing: "Updating results…",
     paginationLabel: "Catalog pages",
     previousPage: "Previous",
     nextPage: "Next",
@@ -135,6 +156,7 @@ const en = {
     unavailable:
       "We could not reach the server, so nothing was confirmed. Check that the API is running and try again.",
     genericError: "Something went wrong. Check your details and try again.",
+    requiredNote: "Fields marked * are required.",
   },
   login: {
     title: "Sign in",
@@ -160,7 +182,7 @@ const en = {
   forgotPassword: {
     title: "Forgot your password?",
     subtitle: "Enter your account email and we will create a password reset token.",
-    submit: "Continue",
+    submit: "Request password reset",
     backToSignIn: "Back to sign in",
     changeEmail: "Use a different email",
     // Honest copy: this slice has no email delivery, so the screen never
@@ -231,6 +253,8 @@ const en = {
     remove: "Remove",
     removeLabel: (name: string) => `Remove ${name} from the cart`,
     unavailable: "Unavailable",
+    outOfStockBadge: "Out of stock",
+    insufficientBadge: (stock: number) => `Only ${stock} in stock`,
     outOfStockText: "Out of stock — remove it or keep it for later; it is not charged.",
     insufficientText: (stock: number) => `Only ${stock} in stock — lower the quantity to continue.`,
     notFoundText: "This product is no longer sold — it is not charged.",
@@ -241,8 +265,8 @@ const en = {
     shippingNote: "Shipping is calculated at checkout.",
     unavailableWarning: (count: number) =>
       count === 1
-        ? "1 item is unavailable and is not included in the subtotal."
-        : `${count} items are unavailable and are not included in the subtotal.`,
+        ? "1 item is unavailable and is not included in the subtotal. Remove it or lower its quantity to check out."
+        : `${count} items are unavailable and are not included in the subtotal. Remove them or lower their quantities to check out.`,
     checkout: "Go to checkout",
     signInToCheckout: "Sign in to check out",
     guestNote:
@@ -255,6 +279,19 @@ const en = {
     operationError: "That change could not be saved. Check your connection and try again.",
     addError: "We could not add this item. Check your connection and try again.",
     items: (count: number) => (count === 1 ? "1 item" : `${count} items`),
+    viewCart: "View cart",
+    checkoutAction: "Checkout",
+    continueShopping: "Continue shopping",
+    summarySplit: (available: number, unavailable: number) =>
+      `${available} available · ${unavailable} unavailable`,
+    notIncluded: "Not included",
+    maxStock: (stock: number) => `Maximum available: ${stock}`,
+    updating: "Updating…",
+    removed: (name: string) => `Removed ${name} from the cart.`,
+    undo: "Undo",
+    freeShippingProgress: (missing: string) => `Add ${missing} more for free shipping (US$75).`,
+    freeShippingReached: "Your order qualifies for free shipping.",
+    freeShippingLabel: "Progress toward free shipping",
   },
   checkout: {
     title: "Checkout",
@@ -266,6 +303,9 @@ const en = {
     fullName: "Full name",
     email: "Email",
     addressLine: "Address",
+    addressLine2: "Apartment, suite, etc.",
+    optional: "optional",
+    requiredNote: "Fields marked * are required. Optional fields say so.",
     city: "City",
     state: "State / Province",
     postalCode: "Postal code",
@@ -274,6 +314,10 @@ const en = {
     cardExpiry: "Expiry (MM/YY)",
     cardCvc: "Security code (CVC)",
     placeOrder: "Place order",
+    placeOrderWithTotal: (total: string) => `Place order · ${total}`,
+    errorSummaryTitle: "Check these fields",
+    showSummary: "Show order summary",
+    hideSummary: "Hide order summary",
     placingOrder: "Placing order…",
     backToCart: "Back to cart",
     summaryTitle: "Order summary",
@@ -336,6 +380,11 @@ const en = {
     payment: "Payment",
     cardEnding: (last4: string) => `Card ending in ${last4} (simulated)`,
     viewOrder: (id: string) => `View order ${id}`,
+    viewOrderLabel: (visible: string) => `View order ${visible}`,
+    detailsTitle: "Order details",
+    backToMyOrders: "Back to my orders",
+    emptyTitle: "No orders yet",
+    emptyText: "When you place an order, it will show up here.",
     continueShopping: "Continue shopping",
     notFoundTitle: "Order not found",
     notFoundText: "This order does not exist or belongs to another account.",
@@ -354,6 +403,12 @@ const en = {
     retry: "Try again",
     newProduct: "New product",
     editProduct: "Edit product",
+    editProductNamed: (name: string) => `Edit product — ${name}`,
+    slugChangeWarning:
+      "Changing the slug changes the product URL. Existing links to the old slug will stop working.",
+    emptyTitle: "No products yet",
+    emptyText: "Create the first product to start the catalog.",
+    requiredNote: "Fields marked * are required.",
     createProduct: "Create product",
     saveChanges: "Save changes",
     cancel: "Cancel",
@@ -437,6 +492,8 @@ const ptBR: Messages = {
     theme: "Tema",
     themeLight: "Claro",
     themeDark: "Escuro",
+    themeLightAction: "Claro: ativar tema claro",
+    themeDarkAction: "Escuro: ativar tema escuro",
     english: "English",
     portuguese: "Português",
     cartLinkLabel: (count: number) =>
@@ -450,12 +507,22 @@ const ptBR: Messages = {
     retrySession: "Tentar de novo",
     signOutError: "Não foi possível sair. Verifique sua conexão e tente de novo.",
   },
+  quantity: {
+    label: "Quantidade",
+    shortLabel: "Qtd.",
+    decrease: "Diminuir quantidade",
+    increase: "Aumentar quantidade",
+    decreaseNamed: (name: string) => `Diminuir quantidade: ${name}`,
+    increaseNamed: (name: string) => `Aumentar quantidade: ${name}`,
+  },
   home: {
     heading: "Produtos em destaque",
     intro:
       "Uma loja de demonstração testável: navegue pelo catálogo completo com busca, filtros, ordenação e paginação, em inglês ou português, claro ou escuro.",
     browseCatalog: "Ver o catálogo",
     empty: "Nenhum produto em destaque no momento.",
+    emptyTitle: "Nenhum produto em destaque no momento",
+    emptyText: "Veja o catálogo completo para conferir tudo que há na loja.",
     loading: "Carregando produtos…",
     errorTitle: "Não foi possível carregar os produtos em destaque",
     errorText: "O servidor respondeu com um erro. Tente de novo em instantes.",
@@ -500,6 +567,15 @@ const ptBR: Messages = {
     retry: "Tentar de novo",
     demoNotice:
       "Não foi possível falar com a API, então você está vendo o catálogo de demonstração. Busca e filtros continuam funcionando; tente de novo para carregar os dados reais.",
+    filtersToggle: (count: number) =>
+      count === 0 ? "Filtros" : count === 1 ? "Filtros (1 ativo)" : `Filtros (${count} ativos)`,
+    applyFilters: "Aplicar filtros",
+    activeFiltersLabel: "Filtros ativos",
+    removeFilter: (label: string) => `Remover filtro: ${label}`,
+    searchChip: (term: string) => `Busca: ${term}`,
+    categoryChip: (label: string) => `Categoria: ${label}`,
+    priceChip: (range: string) => `Preço: ${range}`,
+    refreshing: "Atualizando resultados…",
     paginationLabel: "Páginas do catálogo",
     previousPage: "Anterior",
     nextPage: "Próxima",
@@ -529,6 +605,7 @@ const ptBR: Messages = {
     unavailable:
       "Não conseguimos falar com o servidor, então nada foi confirmado. Verifique se a API está rodando e tente de novo.",
     genericError: "Algo deu errado. Confira seus dados e tente de novo.",
+    requiredNote: "Campos marcados com * são obrigatórios.",
   },
   login: {
     title: "Entrar",
@@ -554,7 +631,7 @@ const ptBR: Messages = {
   forgotPassword: {
     title: "Esqueceu sua senha?",
     subtitle: "Informe o e-mail da sua conta e criaremos um token de recuperação de senha.",
-    submit: "Continuar",
+    submit: "Solicitar recuperação de senha",
     backToSignIn: "Voltar para entrar",
     changeEmail: "Usar outro e-mail",
     sentTitle: "Pedido recebido",
@@ -622,7 +699,9 @@ const ptBR: Messages = {
     remove: "Remover",
     removeLabel: (name: string) => `Remover ${name} do carrinho`,
     unavailable: "Indisponível",
-    outOfStockText: "Esgotado — remova ou deixe para depois; ele não é cobrado.",
+    outOfStockBadge: "Sem estoque",
+    insufficientBadge: (stock: number) => `Só ${stock} em estoque`,
+    outOfStockText: "Sem estoque — remova ou deixe para depois; ele não é cobrado.",
     insufficientText: (stock: number) =>
       `Só restam ${stock} em estoque — diminua a quantidade para continuar.`,
     notFoundText: "Este produto não é mais vendido — ele não é cobrado.",
@@ -633,8 +712,8 @@ const ptBR: Messages = {
     shippingNote: "O frete é calculado no checkout.",
     unavailableWarning: (count: number) =>
       count === 1
-        ? "1 item está indisponível e não entra no subtotal."
-        : `${count} itens estão indisponíveis e não entram no subtotal.`,
+        ? "1 item está indisponível e não entra no subtotal. Remova-o ou diminua a quantidade para fechar a compra."
+        : `${count} itens estão indisponíveis e não entram no subtotal. Remova-os ou diminua as quantidades para fechar a compra.`,
     checkout: "Ir para o checkout",
     signInToCheckout: "Entrar para fechar a compra",
     guestNote:
@@ -649,6 +728,20 @@ const ptBR: Messages = {
       "Não foi possível salvar essa alteração. Verifique sua conexão e tente de novo.",
     addError: "Não foi possível adicionar este item. Verifique sua conexão e tente de novo.",
     items: (count: number) => (count === 1 ? "1 item" : `${count} itens`),
+    viewCart: "Ver carrinho",
+    checkoutAction: "Finalizar compra",
+    continueShopping: "Continuar comprando",
+    summarySplit: (available: number, unavailable: number) =>
+      `${available} disponíveis · ${unavailable} indisponíveis`,
+    notIncluded: "Não incluído",
+    maxStock: (stock: number) => `Máximo disponível: ${stock}`,
+    updating: "Atualizando…",
+    removed: (name: string) => `${name} foi removido do carrinho.`,
+    undo: "Desfazer",
+    freeShippingProgress: (missing: string) =>
+      `Adicione mais ${missing} para frete grátis (US$ 75).`,
+    freeShippingReached: "Seu pedido tem frete grátis.",
+    freeShippingLabel: "Progresso para frete grátis",
   },
   checkout: {
     title: "Checkout",
@@ -661,6 +754,9 @@ const ptBR: Messages = {
     fullName: "Nome completo",
     email: "E-mail",
     addressLine: "Endereço",
+    addressLine2: "Complemento (apto., bloco, etc.)",
+    optional: "opcional",
+    requiredNote: "Campos marcados com * são obrigatórios. Campos opcionais estão indicados.",
     city: "Cidade",
     state: "Estado",
     postalCode: "CEP / código postal",
@@ -669,6 +765,10 @@ const ptBR: Messages = {
     cardExpiry: "Validade (MM/AA)",
     cardCvc: "Código de segurança (CVC)",
     placeOrder: "Confirmar pedido",
+    placeOrderWithTotal: (total: string) => `Confirmar pedido · ${total}`,
+    errorSummaryTitle: "Confira estes campos",
+    showSummary: "Mostrar resumo do pedido",
+    hideSummary: "Ocultar resumo do pedido",
     placingOrder: "Confirmando pedido…",
     backToCart: "Voltar ao carrinho",
     summaryTitle: "Resumo do pedido",
@@ -731,6 +831,11 @@ const ptBR: Messages = {
     payment: "Pagamento",
     cardEnding: (last4: string) => `Cartão final ${last4} (simulado)`,
     viewOrder: (id: string) => `Ver pedido ${id}`,
+    viewOrderLabel: (visible: string) => `Ver pedido ${visible}`,
+    detailsTitle: "Detalhes do pedido",
+    backToMyOrders: "Voltar para meus pedidos",
+    emptyTitle: "Nenhum pedido ainda",
+    emptyText: "Quando você fizer um pedido, ele aparecerá aqui.",
     continueShopping: "Continuar comprando",
     notFoundTitle: "Pedido não encontrado",
     notFoundText: "Este pedido não existe ou pertence a outra conta.",
@@ -748,6 +853,12 @@ const ptBR: Messages = {
     retry: "Tentar de novo",
     newProduct: "Novo produto",
     editProduct: "Editar produto",
+    editProductNamed: (name: string) => `Editar produto — ${name}`,
+    slugChangeWarning:
+      "Alterar o slug muda a URL do produto. Links existentes para o slug antigo deixarão de funcionar.",
+    emptyTitle: "Nenhum produto ainda",
+    emptyText: "Crie o primeiro produto para começar o catálogo.",
+    requiredNote: "Campos marcados com * são obrigatórios.",
     createProduct: "Criar produto",
     saveChanges: "Salvar alterações",
     cancel: "Cancelar",

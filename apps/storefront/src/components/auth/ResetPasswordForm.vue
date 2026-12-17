@@ -46,6 +46,7 @@ const passwordRef = ref<InstanceType<typeof PasswordInput> | null>(null);
 const rootRef = ref<HTMLElement | null>(null);
 
 function onSubmit() {
+  if (props.submitting) return;
   error.value = validateNewPassword(password.value);
   if (error.value) {
     void nextTick(() => passwordRef.value?.focus());
@@ -58,9 +59,14 @@ const passwordFieldError = computed(
   () => (error.value ? copy.value.validation[error.value] : undefined) ?? props.passwordError,
 );
 
-function onPasswordInput() {
-  error.value = undefined;
-  if (props.passwordError) emit("clear-field-error", "password");
+function onPasswordInput(value: string) {
+  if (error.value || props.passwordError) {
+    error.value = validateNewPassword(value);
+    if (!error.value && props.passwordError) emit("clear-field-error", "password");
+  }
+}
+function onPasswordBlur() {
+  error.value = validateNewPassword(password.value);
 }
 function focusField() {
   passwordRef.value?.focus();
@@ -93,6 +99,7 @@ defineExpose({ focusFormError, focusField });
         novalidate
         @submit.prevent="onSubmit"
       >
+        <p class="auth-required-note">{{ copy.auth.requiredNote }}</p>
         <PasswordInput
           ref="passwordRef"
           v-model="password"
@@ -103,9 +110,10 @@ defineExpose({ focusFormError, focusField });
           :locale="locale"
           :hint="copy.auth.passwordHint"
           :error="passwordFieldError"
-          :disabled="submitting"
+          :readonly="submitting"
           test-id="reset-password-password"
           @update:model-value="onPasswordInput"
+          @blur="onPasswordBlur"
         />
         <BaseButton
           type="submit"

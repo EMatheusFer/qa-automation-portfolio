@@ -88,7 +88,7 @@ const initials = computed(() =>
       <p class="product-detail__rating">
         <span aria-hidden="true">★</span>
         <span class="sr-only">{{ copy.rating }}:</span>
-        <span data-testid="product-detail-rating">{{ product.rating.toFixed(1) }}</span>
+        <span data-testid="product-detail-rating">{{ product.rating.toFixed(1) }}/5</span>
       </p>
       <p class="product-detail__price" data-testid="product-detail-price">{{ price }}</p>
       <p class="product-detail__description" data-testid="product-detail-description">
@@ -103,6 +103,12 @@ const initials = computed(() =>
           :max="product.stock"
           :locale="locale"
           :disabled="state === 'out-of-stock'"
+          :item-name="product.name"
+          :hint="
+            state !== 'out-of-stock' && quantity >= product.stock
+              ? messages[locale].cart.maxStock(product.stock)
+              : undefined
+          "
           test-id-prefix="product-quantity"
           @update:model-value="emit('update:quantity', $event)"
         />

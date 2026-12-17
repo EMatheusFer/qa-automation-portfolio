@@ -84,6 +84,7 @@ describe("cart API", () => {
       ["POST", "/api/cart/items"],
       ["PUT", "/api/cart/items/prod_headphones"],
       ["DELETE", "/api/cart/items/prod_headphones"],
+      ["POST", "/api/cart/items/prod_headphones/restore"],
       ["POST", "/api/cart/merge"],
     ] as const) {
       const response = await api.inject({ method, url, payload: {} });
@@ -223,6 +224,195 @@ describe("cart API", () => {
     expect(byId.get("prod_deleted")).toMatchObject({ availability: "not-found" });
     expect(cart.subtotalCents).toBe(3 * 6999);
     expect(cart.unavailableCount).toBe(2);
+  });
+
+  it("resolves out-of-stock when stock hits zero after the item entered the cart", async () => {
+    const api = await buildTestApp();
+    // Independent data in its own namespace, purged by id at the end.
+    const run = { "x-test-run-id": "cart-stock-zeroed" };
+    const customer = await registerUser(api, run);
+    const customerHeaders = { ...run, cookie: customer.cookie };
+
+    let response = await api.inject({
+      method: "POST",
+      url: "/api/cart/items",
+      headers: customerHeaders,
+      payload: { productId: "prod_headphones", quantity: 2 },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data.cart.items[0]).toMatchObject({
+      productId: "prod_headphones",
+      quantity: 2,
+      availability: "available",
+    });
+    expect(response.json().data.cart.subtotalCents).toBe(2 * 12999);
+
+    // An admin zeroes the stock while the item sits in the cart.
+    counter += 1;
+    const adminEmail = `cart-admin-${counter}@example.com`;
+    const seeded = await api.inject({
+      method: "POST",
+      url: "/api/test/users",
+      headers: run,
+      payload: { name: "Cart Admin", email: adminEmail, password: PASSWORD, role: "admin" },
+    });
+    expect(seeded.statusCode).toBe(201);
+    const adminId = seeded.json().data.user.id as string;
+    const login = await api.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      headers: run,
+      payload: { email: adminEmail, password: PASSWORD },
+    });
+    expect(login.statusCode).toBe(200);
+    const adminCookie = (login.headers["set-cookie"] as string).split(";")[0] as string;
+    response = await api.inject({
+      method: "PATCH",
+      url: "/api/admin/products/prod_headphones",
+      headers: { ...run, cookie: adminCookie },
+      payload: { stock: 0 },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data.product.stock).toBe(0);
+
+    // The next read resolves against the updated catalog: the line
+    // stays visible, leaves the subtotal and counts as unavailable.
+    response = await api.inject({ method: "GET", url: "/api/cart", headers: customerHeaders });
+    expect(response.statusCode).toBe(200);
+    const cart = response.json().data.cart;
+    expect(cart.items).toHaveLength(1);
+    expect(cart.items[0]).toMatchObject({
+      productId: "prod_headphones",
+      quantity: 2,
+      stock: 0,
+      availability: "out-of-stock",
+      lineTotalCents: 0,
+    });
+    expect(cart.subtotalCents).toBe(0);
+    expect(cart.totalQuantity).toBe(2);
+    expect(cart.unavailableCount).toBe(1);
+
+    // Purge only this scenario's users, by id, inside its namespace.
+    for (const id of [customer.user.id, adminId]) {
+      const purge = await api.inject({
+        method: "DELETE",
+        url: `/api/test/users/${id}`,
+        headers: run,
+      });
+      expect(purge.statusCode).toBe(204);
+    }
+  });
+
+  it("restores a removed unavailable line exactly as it was (undo)", async () => {
+    const api = await buildTestApp();
+    const { cookie } = await registerUser(api);
+    const headers = { cookie };
+
+    // Out of stock (stock 0), insufficient (qty 5 > stock 3) and
+    // not-found lines: `POST /items` rejects or caps all three, so
+    // undo goes through restore and must preserve the quantity.
+    for (const [productId, quantity, availability] of [
+      ["prod_smart_ring", 2, "out-of-stock"],
+      ["prod_trail_speaker", 5, "insufficient-stock"],
+      ["prod_deleted", 4, "not-found"],
+    ] as const) {
+      const removed = await api.inject({
+        method: "DELETE",
+        url: `/api/cart/items/${productId}`,
+        headers,
+      });
+      expect(removed.statusCode).toBe(200);
+      const response = await api.inject({
+        method: "POST",
+        url: `/api/cart/items/${productId}/restore`,
+        headers,
+        payload: { quantity },
+      });
+      expect(response.statusCode, productId).toBe(200);
+      const item = response
+        .json()
+        .data.cart.items.find((i: { productId: string }) => i.productId === productId);
+      expect(item).toMatchObject({ quantity, availability, lineTotalCents: 0 });
+    }
+
+    const invalid = await api.inject({
+      method: "POST",
+      url: "/api/cart/items/prod_lamp/restore",
+      headers,
+      payload: { quantity: 0 },
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
+
+  it("accepts lowering a line above stock step by step and re-setting its quantity, still refuses growing it", async () => {
+    const api = await buildTestApp();
+    const { cookie } = await registerUser(api);
+    const headers = { cookie };
+    const put = (productId: string, quantity: number) =>
+      api.inject({
+        method: "PUT",
+        url: `/api/cart/items/${productId}`,
+        headers,
+        payload: { quantity },
+      });
+    const restore = (productId: string, quantity: number) =>
+      api.inject({
+        method: "POST",
+        url: `/api/cart/items/${productId}/restore`,
+        headers,
+        payload: { quantity },
+      });
+
+    // Insufficient: quantity 5, stock 3. Every step down succeeds —
+    // including the storefront stepper's old 5 -> 4 emit — until the
+    // line is available again; growing past stock still 409s.
+    // Re-setting the quantity the line already has is a no-op success
+    // (PUT idempotency): a retry must not become a 409.
+    await restore("prod_trail_speaker", 5);
+    let response = await put("prod_trail_speaker", 5);
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data.cart.items[0]).toMatchObject({
+      quantity: 5,
+      availability: "insufficient-stock",
+    });
+    response = await put("prod_trail_speaker", 4);
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data.cart.items[0]).toMatchObject({
+      quantity: 4,
+      availability: "insufficient-stock",
+    });
+    response = await put("prod_trail_speaker", 3);
+    expect(response.json().data.cart.items[0]).toMatchObject({
+      quantity: 3,
+      availability: "available",
+    });
+    response = await put("prod_trail_speaker", 4);
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.code).toBe("INSUFFICIENT_STOCK");
+
+    // Out of stock and not-found lines can also be lowered, never grown;
+    // re-setting their current quantity succeeds too.
+    await restore("prod_smart_ring", 3);
+    response = await put("prod_smart_ring", 3);
+    expect(response.statusCode).toBe(200);
+    response = await put("prod_smart_ring", 2);
+    expect(response.statusCode).toBe(200);
+    expect(
+      response
+        .json()
+        .data.cart.items.find((i: { productId: string }) => i.productId === "prod_smart_ring"),
+    ).toMatchObject({ quantity: 2, availability: "out-of-stock" });
+    response = await put("prod_smart_ring", 3);
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.code).toBe("OUT_OF_STOCK");
+
+    await restore("prod_deleted", 3);
+    response = await put("prod_deleted", 3);
+    expect(response.statusCode).toBe(200);
+    response = await put("prod_deleted", 2);
+    expect(response.statusCode).toBe(200);
+    response = await put("prod_deleted", 3);
+    expect(response.statusCode).toBe(404);
   });
 
   it("isolates carts per namespace and per user; reset and purge clear them", async () => {
