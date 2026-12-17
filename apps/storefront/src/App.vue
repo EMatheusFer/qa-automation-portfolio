@@ -18,7 +18,8 @@ const router = useRouter();
 const session = useSession();
 const { locale, copy, setLocale } = useLocale();
 const { theme, toggleTheme } = useTheme();
-const { count: cartCount } = useCart();
+const cart = useCart();
+const { count: cartCount } = cart;
 
 const signingOut = ref(false);
 const retryingSession = ref(false);
@@ -68,6 +69,7 @@ watch(
 );
 
 onMounted(() => {
+  cart.init(session);
   void session.init();
   window.addEventListener("focus", onTabReturn);
   document.addEventListener("visibilitychange", onTabReturn);

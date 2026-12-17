@@ -21,6 +21,14 @@ import {
   type CatalogStore,
   type SeedScenario,
 } from "./catalog.js";
+import {
+  CartNamespaces,
+  MAX_CART_ITEMS,
+  MAX_CART_QUANTITY,
+  resolveCart,
+  type CartStore,
+  type ResolvedCart,
+} from "./cart.js";
 
 export interface BuildAppOptions {
   enableTestApi?: boolean;
@@ -88,6 +96,25 @@ const resetPasswordBodySchema = z.strictObject({
 const seedUserBodySchema = registerBodySchema;
 
 const testResetTokenBodySchema = z.strictObject({ email: emailSchema });
+
+// Cart bodies are strict like auth. Quantity 0 on PUT removes the line;
+// adding/merging requires at least one unit.
+const cartQuantitySchema = z.number().int().min(0).max(MAX_CART_QUANTITY);
+const setCartItemBodySchema = z.strictObject({ quantity: cartQuantitySchema });
+const addCartItemBodySchema = z.strictObject({
+  productId: z.string().trim().min(1).max(100),
+  quantity: z.number().int().min(1).max(MAX_CART_QUANTITY).default(1),
+});
+const mergeCartBodySchema = z.strictObject({
+  items: z
+    .array(
+      z.strictObject({
+        productId: z.string().trim().min(1).max(100),
+        quantity: z.number().int().min(1).max(MAX_CART_QUANTITY),
+      }),
+    )
+    .max(MAX_CART_ITEMS),
+});
 
 /**
  * Product list query. Strict on purpose: an unknown parameter, a repeated
@@ -202,6 +229,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const enableTestApi = resolveTestApi(options);
   // Plain reset tokens exist only behind the test API (never in production).
   const authNamespaces = new AuthNamespaces(enableTestApi);
+  const cartNamespaces = new CartNamespaces();
   const corsOrigins = parseCorsOrigins(options);
   const now = options.now ?? Date.now;
   const secureCookies = options.secureCookies ?? process.env.NODE_ENV === "production";
@@ -218,7 +246,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     // The session cookie requires credentialed CORS; the allowlist above is
     // what keeps that safe — an arbitrary origin is never reflected.
     credentials: true,
-    methods: ["GET", "POST", "DELETE", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["content-type", TEST_RUN_ID_HEADER],
     // Retry-After must be exposed or the browser hides the login-lockout
     // wait time from cross-origin fetch, and the login screen cannot tell
@@ -295,6 +323,43 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   function authFor(request: FastifyRequest, reply: FastifyReply): AuthStore | undefined {
     const namespace = namespaceFor(request, reply);
     return namespace === undefined ? undefined : authNamespaces.get(namespace);
+  }
+
+  /**
+   * Resolves catalog + auth + cart stores for one namespace in a single
+   * header parse (calling the per-store helpers would echo the header
+   * repeatedly and could split state if it changed mid-request).
+   */
+  function storesFor(request: FastifyRequest, reply: FastifyReply) {
+    const namespace = namespaceFor(request, reply);
+    if (namespace === undefined) return undefined;
+    return {
+      namespace,
+      catalog: namespaces.get(namespace),
+      auth: authNamespaces.get(namespace),
+      cart: cartNamespaces.get(namespace),
+    };
+  }
+
+  /** Signed-in user for the request, or sends the standard 401. */
+  function requireUser(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    auth: AuthStore,
+  ): { id: string; name: string; email: string; createdAt: string } | undefined {
+    const token = parseSessionCookie(request.headers.cookie);
+    const user = token ? auth.userForSession(token, now()) : undefined;
+    if (!user) {
+      if (token) reply.header("set-cookie", serializeClearedSessionCookie(secureCookies));
+      void reply.code(401).send(errorBody("UNAUTHORIZED", "Authentication required."));
+      return undefined;
+    }
+    return user;
+  }
+
+  function resolvedCartFor(catalog: CatalogStore, cart: CartStore, userId: string): ResolvedCart {
+    const productsById = new Map(catalog.list().map((product) => [product.id, product]));
+    return resolveCart(cart.itemsFor(userId), productsById);
   }
 
   /**
@@ -484,6 +549,103 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { data: { message: "Password has been reset." } };
   });
 
+  // --- Cart (account) -----------------------------------------------------
+  // Guests keep their cart in the browser and merge it here at sign-in.
+  // Prices/stock are resolved at read time: current price always, and an
+  // out-of-stock or removed product stays visible as unavailable.
+
+  app.get("/api/cart", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    const user = requireUser(request, reply, stores.auth);
+    if (!user) return reply;
+    return { data: { cart: resolvedCartFor(stores.catalog, stores.cart, user.id) } };
+  });
+
+  app.post("/api/cart/items", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    const user = requireUser(request, reply, stores.auth);
+    if (!user) return reply;
+    const parsed = addCartItemBodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send(validationErrorBody(parsed.error));
+    }
+    const product = stores.catalog.findByIdOrSlug(parsed.data.productId);
+    if (!product) {
+      return reply.code(404).send(errorBody("PRODUCT_NOT_FOUND", "Product not found."));
+    }
+    if (product.stock <= 0) {
+      return reply.code(409).send(errorBody("OUT_OF_STOCK", "This product is out of stock."));
+    }
+    stores.cart.addItem(user.id, product.id, parsed.data.quantity, product.stock);
+    return { data: { cart: resolvedCartFor(stores.catalog, stores.cart, user.id) } };
+  });
+
+  app.put<{ Params: { productId: string } }>(
+    "/api/cart/items/:productId",
+    async (request, reply) => {
+      const stores = storesFor(request, reply);
+      if (!stores) return reply;
+      const user = requireUser(request, reply, stores.auth);
+      if (!user) return reply;
+      const parsed = setCartItemBodySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send(validationErrorBody(parsed.error));
+      }
+      const { quantity } = parsed.data;
+      if (quantity > 0) {
+        const product = stores.catalog.findByIdOrSlug(request.params.productId);
+        if (!product) {
+          return reply.code(404).send(errorBody("PRODUCT_NOT_FOUND", "Product not found."));
+        }
+        if (product.stock <= 0) {
+          return reply.code(409).send(errorBody("OUT_OF_STOCK", "This product is out of stock."));
+        }
+        if (quantity > product.stock) {
+          return reply
+            .code(409)
+            .send(errorBody("INSUFFICIENT_STOCK", "Quantity exceeds the available stock."));
+        }
+        stores.cart.setItem(user.id, product.id, quantity);
+      } else {
+        // Removing never requires the product to still exist.
+        stores.cart.removeItem(user.id, request.params.productId);
+      }
+      return { data: { cart: resolvedCartFor(stores.catalog, stores.cart, user.id) } };
+    },
+  );
+
+  app.delete<{ Params: { productId: string } }>(
+    "/api/cart/items/:productId",
+    async (request, reply) => {
+      const stores = storesFor(request, reply);
+      if (!stores) return reply;
+      const user = requireUser(request, reply, stores.auth);
+      if (!user) return reply;
+      stores.cart.removeItem(user.id, request.params.productId);
+      return { data: { cart: resolvedCartFor(stores.catalog, stores.cart, user.id) } };
+    },
+  );
+
+  // Guest cart merge at sign-in: equal items sum capped at stock,
+  // out-of-stock/unknown items stay and resolve as unavailable.
+  app.post("/api/cart/merge", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    const user = requireUser(request, reply, stores.auth);
+    if (!user) return reply;
+    const parsed = mergeCartBodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send(validationErrorBody(parsed.error));
+    }
+    const stockByProductId = new Map(
+      stores.catalog.list().map((product) => [product.id, product.stock]),
+    );
+    stores.cart.merge(user.id, parsed.data.items, stockByProductId);
+    return { data: { cart: resolvedCartFor(stores.catalog, stores.cart, user.id) } };
+  });
+
   if (enableTestApi) {
     app.post("/api/test/reset", async (request, reply) => {
       const namespace = namespaceFor(request, reply);
@@ -498,6 +660,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       // reset tokens, login counters) is cleared along with the catalog.
       // Catalog seed/purge below deliberately leave auth untouched.
       authNamespaces.get(namespace).clear();
+      cartNamespaces.get(namespace).clear();
       return { data: { scenario: parsed.data.scenario, products } };
     });
 
@@ -554,10 +717,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     // whole namespace. Idempotent (204 even when already gone) so test
     // cleanup can run unconditionally.
     app.delete<{ Params: { id: string } }>("/api/test/users/:id", async (request, reply) => {
-      const auth = authFor(request, reply);
-      if (!auth) return reply;
+      const stores = storesFor(request, reply);
+      if (!stores) return reply;
 
-      auth.purgeUser(request.params.id);
+      stores.auth.purgeUser(request.params.id);
+      stores.cart.purgeUser(request.params.id);
       return reply.code(204).send();
     });
 

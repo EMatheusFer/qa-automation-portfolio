@@ -21,7 +21,7 @@ import { useLocale } from "../composables/useLocale";
  */
 const router = useRouter();
 const { locale, copy } = useLocale();
-const { add: addToCart } = useCart();
+const cart = useCart();
 const catalog = useCatalogPage({ router, locale });
 
 watch(locale, () => catalog.refreshForLocale());
@@ -50,6 +50,11 @@ const showingText = computed(() => {
   const to = Math.min(page * pageSize, total);
   return copy.value.catalog.showing(from, to, total);
 });
+
+function onAddToCart(productId: string): void {
+  const product = catalog.products.value.find((candidate) => candidate.id === productId);
+  if (product) void cart.add(product, 1).catch(() => undefined);
+}
 
 async function onPageChange(page: number): Promise<void> {
   await catalog.goToPage(page);
@@ -140,7 +145,7 @@ async function onClearFilters(): Promise<void> {
       <template v-else>
         <ul v-if="visibleProducts.length" class="catalog__grid" data-testid="catalog-grid">
           <li v-for="product in visibleProducts" :key="product.id">
-            <ProductCard :product="product" :locale="locale" @add-to-cart="() => addToCart(1)" />
+            <ProductCard :product="product" :locale="locale" @add-to-cart="onAddToCart" />
           </li>
         </ul>
         <EmptyState
