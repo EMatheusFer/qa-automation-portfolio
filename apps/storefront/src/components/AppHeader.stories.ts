@@ -7,6 +7,7 @@ const USER = {
   name: "Matheus Ferreira",
   email: "matheus@example.com",
   createdAt: "2026-12-16T10:00:00.000Z",
+  role: "customer" as const,
 };
 
 const meta = {
@@ -61,3 +62,7 @@ export const MobileVisitor: Story = { globals: { viewport: { value: "mobile" } }
 export const Hover: Story = { parameters: { pseudo: { hover: true } } };
 export const FocusVisible: Story = { parameters: { pseudo: { focusVisible: true } } };
 export const Active: Story = { parameters: { pseudo: { active: true } } };
+
+export const Admin: Story = {
+  args: { sessionStatus: "authenticated", user: { ...USER, role: "admin" as const } },
+};

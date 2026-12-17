@@ -594,6 +594,19 @@ export class CatalogStore {
     return true;
   }
 
+  /** Admin create: inserts a product whose id/slug were checked unique. */
+  insertProduct(product: Product): Product {
+    this.products.set(product.id, structuredClone(product));
+    return structuredClone(product);
+  }
+
+  /** Admin update: replaces the stored product with the merged result. */
+  replaceProduct(product: Product): Product | undefined {
+    if (!this.products.has(product.id)) return undefined;
+    this.products.set(product.id, structuredClone(product));
+    return structuredClone(product);
+  }
+
   /** Removes exactly one product by id; returns whether it existed. */
   purgeById(id: string): boolean {
     return this.products.delete(id);

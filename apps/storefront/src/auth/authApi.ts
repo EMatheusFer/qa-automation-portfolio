@@ -15,6 +15,7 @@ export interface AuthUser {
   name: string;
   email: string;
   createdAt: string;
+  role: "customer" | "admin";
 }
 
 export class AuthApiError extends Error {
@@ -73,9 +74,16 @@ function parseUser(payload: unknown, status: number): AuthUser {
     typeof user.id === "string" &&
     typeof user.name === "string" &&
     typeof user.email === "string" &&
-    typeof user.createdAt === "string"
+    typeof user.createdAt === "string" &&
+    (user.role === "customer" || user.role === "admin")
   ) {
-    return { id: user.id, name: user.name, email: user.email, createdAt: user.createdAt };
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      createdAt: user.createdAt,
+      role: user.role,
+    };
   }
   throw new AuthApiError(status, "INVALID_RESPONSE", "Unexpected response from the server.");
 }
