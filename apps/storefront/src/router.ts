@@ -12,6 +12,7 @@ import ForgotPasswordView from "./views/ForgotPasswordView.vue";
 import HomeView from "./views/HomeView.vue";
 import LoginView from "./views/LoginView.vue";
 import NotFoundView from "./views/NotFoundView.vue";
+import OrdersView from "./views/OrdersView.vue";
 import OrderView from "./views/OrderView.vue";
 import ProductView from "./views/ProductView.vue";
 import RegisterView from "./views/RegisterView.vue";
@@ -78,6 +79,12 @@ export function createStoreRouter(
         meta: { titleKey: "checkout", requiresAuth: true },
       },
       {
+        path: "/orders",
+        name: "orders",
+        component: OrdersView,
+        meta: { titleKey: "orders", requiresAuth: true },
+      },
+      {
         path: "/orders/:id",
         name: "order",
         component: OrderView,
@@ -126,13 +133,22 @@ export function createStoreRouter(
         meta: { titleKey: "notFound" },
       },
     ],
-    // Hash targets (e.g. /account#orders from the user menu) scroll to
-    // the section; saved positions win on back/forward.
+    // Hash targets scroll to their section; saved positions win on
+    // back/forward. (The legacy /account#orders never lands: the
+    // guard below redirects it to /orders.)
     scrollBehavior: (to, from, savedPosition) =>
       savedPosition ?? (/^#[A-Za-z][\w-]*$/.test(to.hash) ? { el: to.hash, top: 16 } : { top: 0 }),
   });
 
   router.beforeEach(async (to) => {
+    // Legacy My orders location: orders moved to their own screen, so
+    // old /account#orders links redirect to /orders (the auth check
+    // then runs for /orders as usual). A guard redirect never commits
+    // the legacy URL to history, so Back skips it entirely — using
+    // replace here would instead eat the previous page's entry.
+    if (to.path === "/account" && to.hash === "#orders") {
+      return { path: "/orders" };
+    }
     if (!to.meta.requiresAuth && !to.meta.guestOnly) return true;
     // First entry shares the initial check; later entries re-check.
     if (session.status.value === "loading") await session.init();
@@ -152,8 +168,8 @@ export function createStoreRouter(
   router.afterEach((to, from) => {
     if (!from.name || typeof document === "undefined") return;
     void nextTick(() => {
-      // A hash navigation lands on its section (focusable, e.g.
-      // #orders); any other navigation lands on the page heading.
+      // A hash navigation lands on its section when one exists; any
+      // other navigation lands on the page heading.
       const target =
         (to.hash ? document.getElementById(to.hash.slice(1)) : null) ??
         document.querySelector<HTMLElement>("main h1[tabindex='-1']");

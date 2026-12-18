@@ -4,15 +4,17 @@ import { RouterLink } from "vue-router";
 import type { AuthUser } from "../auth/authApi";
 import type { Theme } from "../composables/useTheme";
 import { messages, type Locale } from "../i18n/messages";
+import ThemeToggle from "./ThemeToggle.vue";
 import { firstName, nextMenuIndex, userInitials } from "./userMenuLogic";
 
 /**
  * Signed-in header entry: greeting + initials avatar (no external
  * photo) as the only trigger of the account menu. The menu follows the
  * APG menu-button pattern: aria-haspopup/expanded/controls on the
- * trigger, role=menu with menuitem links/actions and menuitemradio
- * theme/language choices (aria-checked, the menu stays open so both
- * can be adjusted), ArrowUp/ArrowDown with wrap-around, Home/End,
+ * trigger, role=menu with menuitem links/actions, a menuitemcheckbox
+ * dark-mode switch and menuitemradio language choices (aria-checked,
+ * the menu stays open so both can be adjusted), ArrowUp/ArrowDown
+ * with wrap-around, Home/End,
  * Escape closes and returns focus to the trigger, Tab/Shift+Tab close
  * and move to the next/previous focusable element around the trigger,
  * and pointer-down or focus leaving the component closes it.
@@ -61,7 +63,11 @@ const VIEWPORT_MARGIN_PX = 16;
 
 function menuItems(): HTMLElement[] {
   if (!root.value) return [];
-  return [...root.value.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]')];
+  return [
+    ...root.value.querySelectorAll<HTMLElement>(
+      '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]',
+    ),
+  ];
 }
 
 /**
@@ -211,7 +217,10 @@ function onRootKeyup(event: KeyboardEvent) {
   // browser from also firing its native click (double toggle/emit).
   if (event.key !== " ") return;
   const target = event.target as HTMLElement;
-  if (target === trigger.value || target.closest('[role="menuitem"], [role="menuitemradio"]')) {
+  if (
+    target === trigger.value ||
+    target.closest('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')
+  ) {
     event.preventDefault();
   }
 }
@@ -236,7 +245,8 @@ function onPanelPointerDown(event: PointerEvent) {
   // would no longer reach the menu). Interactive items keep native
   // focus behavior.
   const target = event.target as HTMLElement;
-  if (!target.closest('[role="menuitem"], [role="menuitemradio"]')) event.preventDefault();
+  if (!target.closest('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'))
+    event.preventDefault();
 }
 
 function onFocusOut(event: FocusEvent) {
@@ -345,7 +355,7 @@ onBeforeUnmount(() => {
           class="user-menu__item"
           role="menuitem"
           tabindex="-1"
-          :to="{ path: '/account', hash: '#orders' }"
+          to="/orders"
           data-testid="user-menu-my-orders"
           @click="closeMenu()"
         >
@@ -354,61 +364,13 @@ onBeforeUnmount(() => {
 
         <div class="user-menu__separator" role="separator" />
 
-        <div role="group" :aria-label="copy.header.theme">
-          <p class="user-menu__group-label" aria-hidden="true">{{ copy.header.theme }}</p>
-          <button
-            type="button"
-            class="user-menu__item"
-            role="menuitemradio"
-            tabindex="-1"
-            :aria-checked="theme === 'light'"
-            data-testid="user-menu-theme-light"
-            @click="emit('set-theme', 'light')"
-          >
-            <span class="user-menu__check" aria-hidden="true">
-              <svg
-                v-if="theme === 'light'"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M20 6 9 17l-5-5" />
-              </svg>
-            </span>
-            {{ copy.header.themeLight }}
-          </button>
-          <button
-            type="button"
-            class="user-menu__item"
-            role="menuitemradio"
-            tabindex="-1"
-            :aria-checked="theme === 'dark'"
-            data-testid="user-menu-theme-dark"
-            @click="emit('set-theme', 'dark')"
-          >
-            <span class="user-menu__check" aria-hidden="true">
-              <svg
-                v-if="theme === 'dark'"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M20 6 9 17l-5-5" />
-              </svg>
-            </span>
-            {{ copy.header.themeDark }}
-          </button>
-        </div>
+        <ThemeToggle
+          menu-item
+          :theme="theme"
+          :locale="locale"
+          test-id="user-menu-theme-toggle"
+          @toggle="emit('set-theme', theme === 'dark' ? 'light' : 'dark')"
+        />
 
         <div class="user-menu__separator" role="separator" />
 

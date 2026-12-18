@@ -13,6 +13,7 @@ const orderBody = {
   data: {
     order: {
       id: "ord_1",
+      orderNumber: 1001,
       status: "confirmed",
       items: [],
       subtotalCents: 11998,

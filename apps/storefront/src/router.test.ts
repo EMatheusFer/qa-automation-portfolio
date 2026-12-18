@@ -137,11 +137,35 @@ describe("store router guard", () => {
     expect(router.currentRoute.value.params.slug).toBe("aurora-wireless-headphones");
   });
 
-  it("keeps the orders hash for the user menu My orders entry", async () => {
+  it("opens My orders as its own protected screen", async () => {
+    const signedIn = routerWithMe(vi.fn(async () => USER));
+    await signedIn.push("/orders");
+    expect(signedIn.currentRoute.value.name).toBe("orders");
+    expect(signedIn.currentRoute.value.path).toBe("/orders");
+
+    const visitor = routerWithMe(vi.fn(async () => null));
+    await visitor.push("/orders");
+    expect(visitor.currentRoute.value.path).toBe("/login");
+    expect(visitor.currentRoute.value.query.redirect).toBe("/orders");
+  });
+
+  it("redirects the legacy /account#orders to /orders, leaving it out of history", async () => {
     const router = routerWithMe(vi.fn(async () => USER));
+    await router.push("/catalog");
     await router.push("/account#orders");
-    expect(router.currentRoute.value.path).toBe("/account");
-    expect(router.currentRoute.value.hash).toBe("#orders");
+    expect(router.currentRoute.value.path).toBe("/orders");
+    expect(router.currentRoute.value.hash).toBe("");
+    // The legacy URL was never committed: going back lands on the
+    // catalog, never on /account#orders.
+    await router.back();
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/catalog"));
+  });
+
+  it("sends a visitor from the legacy /account#orders to sign in for /orders", async () => {
+    const router = routerWithMe(vi.fn(async () => null));
+    await router.push("/account#orders");
+    expect(router.currentRoute.value.path).toBe("/login");
+    expect(router.currentRoute.value.query.redirect).toBe("/orders");
   });
 
   it("resolves unknown paths to the not-found page", async () => {

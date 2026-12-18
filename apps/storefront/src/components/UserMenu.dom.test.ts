@@ -240,7 +240,7 @@ describe("UserMenu pointer behavior", () => {
   it("pressing the identity area keeps focus and the menu open", async () => {
     await mountMenu();
     const trigger = await openWithKeyboard();
-    const themeDark = byTestId("user-menu-theme-dark");
+    const themeDark = byTestId("user-menu-theme-toggle");
     themeDark.focus();
 
     // Non-interactive press must be default-prevented so the browser
@@ -257,19 +257,29 @@ describe("UserMenu pointer behavior", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it("radio choices apply, stay open and keep focus", async () => {
+  it("dark-mode switch and language radios apply, stay open and keep focus", async () => {
     const { state } = await mountMenu();
     await openWithKeyboard();
 
-    const themeDark = byTestId("user-menu-theme-dark");
-    themeDark.focus();
-    themeDark.click();
+    const themeSwitch = byTestId("user-menu-theme-toggle");
+    expect(themeSwitch.getAttribute("role")).toBe("menuitemcheckbox");
+    expect(themeSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(themeSwitch.textContent).toContain("Dark mode");
+    themeSwitch.focus();
+    // Space toggles the switch on (dark), the menu stays open.
+    keydown(themeSwitch, " ");
     await settle();
     expect(state.theme).toBe("dark");
-    expect(themeDark.getAttribute("aria-checked")).toBe("true");
-    expect(byTestId("user-menu-theme-light").getAttribute("aria-checked")).toBe("false");
+    expect(themeSwitch.getAttribute("aria-checked")).toBe("true");
     expect(maybeByTestId("header-user-menu")).not.toBeNull();
-    expect(document.activeElement).toBe(themeDark);
+    expect(document.activeElement).toBe(themeSwitch);
+    // Activating again toggles it back off (light).
+    themeSwitch.click();
+    await settle();
+    expect(state.theme).toBe("light");
+    expect(themeSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(maybeByTestId("header-user-menu")).not.toBeNull();
+    expect(document.activeElement).toBe(themeSwitch);
 
     const localePt = byTestId("user-menu-locale-pt");
     localePt.focus();

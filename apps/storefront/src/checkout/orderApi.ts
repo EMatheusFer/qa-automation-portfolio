@@ -18,7 +18,10 @@ export interface OrderItem {
 }
 
 export interface Order {
+  /** Internal identifier for API routes and data-testid; never shown. */
   id: string;
+  /** Customer-facing sequential number, displayed as "#1001". */
+  orderNumber: number;
   status: "confirmed";
   items: OrderItem[];
   subtotalCents: number;
@@ -73,6 +76,7 @@ function parseOrder(value: unknown): Order | undefined {
   if (!isRecord(value)) return undefined;
   if (
     typeof value.id !== "string" ||
+    typeof value.orderNumber !== "number" ||
     value.status !== "confirmed" ||
     !Array.isArray(value.items) ||
     typeof value.subtotalCents !== "number" ||

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
+import { expect, within } from "storybook/test";
 import { withMemoryRouter } from "../../stories/withMemoryRouter";
 import LoginForm from "./LoginForm.vue";
 
@@ -13,7 +14,16 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
+// Create account is the visible secondary action (the header only
+// offers Sign in), linking to registration in both locales.
+export const Default: Story = {
+  play: async ({ canvasElement }) => {
+    const link = within(canvasElement).getByTestId("login-register-link");
+    await expect(link).toHaveTextContent("Create account");
+    await expect(link).toHaveAttribute("href", "/register");
+    await expect(link).toHaveClass("auth-link--secondary");
+  },
+};
 export const InvalidCredentials: Story = {
   args: { formError: "Invalid email or password." },
 };
@@ -41,7 +51,14 @@ export const PasswordReset: Story = {
   },
 };
 export const Submitting: Story = { args: { submitting: true } };
-export const Portuguese: Story = { args: { locale: "pt-BR" } };
+export const Portuguese: Story = {
+  args: { locale: "pt-BR" },
+  play: async ({ canvasElement }) => {
+    const link = within(canvasElement).getByTestId("login-register-link");
+    await expect(link).toHaveTextContent("Criar conta");
+    await expect(link).toHaveAttribute("href", "/register");
+  },
+};
 export const PortugueseError: Story = {
   args: { locale: "pt-BR", formError: "E-mail ou senha inválidos." },
 };

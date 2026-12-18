@@ -1,30 +1,27 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { Order } from "../checkout/orderApi";
+import { formatOrderDate, formatOrderMoney, formatOrderNumber } from "../checkout/orderDisplay";
 import { messages, type Locale } from "../i18n/messages";
+import OrderStatusBadge from "./OrderStatusBadge.vue";
 
 /**
- * Read-only order snapshot (confirmation + account): items with the
+ * Read-only order snapshot (confirmation + detail): items with the
  * prices actually charged, totals, shipping address and the simulated
  * payment's last-4. Nothing here recomputes from the live catalog.
+ * The customer sees the friendly order number ("#1001"); the internal
+ * id stays in data attributes for tests, never on screen.
  */
 const props = withDefaults(defineProps<{ order: Order; locale?: Locale }>(), {
   locale: "en",
 });
 
 const copy = computed(() => messages[props.locale].orders);
-const placedOn = computed(() => {
-  const date = new Date(props.order.createdAt);
-  return Number.isNaN(date.getTime())
-    ? props.order.createdAt
-    : new Intl.DateTimeFormat(props.locale, { dateStyle: "long" }).format(date);
-});
+const number = computed(() => formatOrderNumber(props.order.orderNumber));
+const placedOn = computed(() => formatOrderDate(props.locale, props.order.createdAt));
 
 function money(cents: number): string {
-  return new Intl.NumberFormat(props.locale, {
-    style: "currency",
-    currency: props.order.currency,
-  }).format(cents / 100);
+  return formatOrderMoney(props.locale, props.order.currency, cents);
 }
 </script>
 
@@ -33,7 +30,7 @@ function money(cents: number): string {
     <dl class="order-details__meta">
       <div>
         <dt>{{ copy.orderNumber }}</dt>
-        <dd data-testid="order-id">{{ order.id }}</dd>
+        <dd data-testid="order-number">{{ number }}</dd>
       </div>
       <div>
         <dt>{{ copy.placedOn }}</dt>
@@ -41,7 +38,7 @@ function money(cents: number): string {
       </div>
       <div>
         <dt>{{ copy.status }}</dt>
-        <dd data-testid="order-status">{{ copy.statusConfirmed }}</dd>
+        <dd><OrderStatusBadge :locale="locale" test-id="order-status" /></dd>
       </div>
     </dl>
 

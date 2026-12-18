@@ -28,7 +28,20 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Visitor: Story = {};
+// Visitors get exactly one account entry — Sign in. Create account
+// lives on the login screen, so no /register link may appear here.
+async function expectSingleSignIn(canvasElement: HTMLElement, label: string) {
+  const canvas = within(canvasElement);
+  const signIn = canvas.getByTestId("header-sign-in");
+  await expect(signIn).toHaveTextContent(label);
+  await expect(signIn).toHaveAttribute("href", "/login");
+  await expect(canvas.queryByTestId("header-create-account")).toBeNull();
+  await expect(canvasElement.querySelector('a[href="/register"]')).toBeNull();
+}
+
+export const Visitor: Story = {
+  play: async ({ canvasElement }) => expectSingleSignIn(canvasElement, "Sign in"),
+};
 export const VisitorWithCartItems: Story = { args: { cartCount: 3 } };
 // Dark stories set the theme global so the preview decorator applies
 // the dark CSS variables; the `theme` arg alone rendered light.
@@ -61,7 +74,10 @@ export const SignOutError: Story = {
     signOutError: "We could not sign you out. Check your connection and try again.",
   },
 };
-export const PortugueseVisitor: Story = { args: { locale: "pt-BR" } };
+export const PortugueseVisitor: Story = {
+  args: { locale: "pt-BR" },
+  play: async ({ canvasElement }) => expectSingleSignIn(canvasElement, "Entrar"),
+};
 export const PortugueseAuthenticated: Story = {
   args: { locale: "pt-BR", sessionStatus: "authenticated", user: USER },
 };
@@ -69,7 +85,10 @@ export const MobileAuthenticated: Story = {
   args: { sessionStatus: "authenticated", user: USER, cartCount: 2 },
   globals: { viewport: { value: "mobile" } },
 };
-export const MobileVisitor: Story = { globals: { viewport: { value: "mobile" } } };
+export const MobileVisitor: Story = {
+  globals: { viewport: { value: "mobile" } },
+  play: async ({ canvasElement }) => expectSingleSignIn(canvasElement, "Sign in"),
+};
 
 export const Hover: Story = { parameters: { pseudo: { hover: true } } };
 export const FocusVisible: Story = { parameters: { pseudo: { focusVisible: true } } };

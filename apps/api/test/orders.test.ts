@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { computeOrderTotals } from "../src/orders.js";
+import { computeOrderTotals, OrderStore } from "../src/orders.js";
 
 type App = Awaited<ReturnType<typeof buildApp>>;
 
@@ -59,6 +59,32 @@ describe("order totals (unit)", () => {
     });
     expect(computeOrderTotals(7500).shippingCents).toBe(0);
     expect(computeOrderTotals(20000).totalCents).toBe(20000);
+  });
+});
+
+describe("order listing order (unit)", () => {
+  it("breaks createdAt ties by descending orderNumber", () => {
+    const store = new OrderStore();
+    const now = Date.parse("2026-12-16T12:00:00.000Z");
+    const create = (at: number) =>
+      store.create({
+        userId: "user_1",
+        items: [],
+        totals: computeOrderTotals(0),
+        shippingAddress: CHECKOUT.shippingAddress,
+        payment: { method: "card", last4: "4242", expiryMonth: 12, expiryYear: 2030 },
+        now: at,
+      });
+
+    // #1001 has the newest timestamp; #1002 and #1003 share the exact
+    // same `now`, so their relative order can only come from the
+    // orderNumber tie-break, never from the wall clock.
+    create(now + 1000);
+    const tiedFirst = create(now);
+    const tiedSecond = create(now);
+    expect(tiedFirst.createdAt).toBe(tiedSecond.createdAt);
+
+    expect(store.listFor("user_1").map((order) => order.orderNumber)).toEqual([1001, 1003, 1002]);
   });
 });
 
@@ -122,6 +148,62 @@ describe("checkout / orders API", () => {
     expect(list.json().data.orders.map((o: { id: string }) => o.id)).toEqual([order.id]);
     const detail = await api.inject({ method: "GET", url: `/api/orders/${order.id}`, headers });
     expect(detail.json().data.order.id).toBe(order.id);
+  });
+
+  it("assigns sequential customer order numbers per namespace, keeping the internal id", async () => {
+    // Fixed injected clock: both orders share one createdAt, so the
+    // newest-first list assertion below is deterministic (orderNumber
+    // tie-break) instead of depending on wall-clock milliseconds.
+    const api = await buildTestApp(() => Date.parse("2026-12-16T12:00:00.000Z"));
+    const { cookie } = await registerUser(api);
+    const headers = { cookie };
+
+    async function placeOrder(extraHeaders: Record<string, string> = {}) {
+      await addToCart(api, { ...headers, ...extraHeaders }, "prod_lamp", 1);
+      const response = await api.inject({
+        method: "POST",
+        url: "/api/orders",
+        headers: { ...headers, ...extraHeaders },
+        payload: CHECKOUT,
+      });
+      expect(response.statusCode).toBe(201);
+      return response.json().data.order;
+    }
+
+    const first = await placeOrder();
+    const second = await placeOrder();
+    // Friendly sequential numbers; the internal id contract is unchanged.
+    expect(first.orderNumber).toBe(1001);
+    expect(second.orderNumber).toBe(1002);
+    expect(first.id).toMatch(/^ord_/);
+    expect(second.id).toMatch(/^ord_/);
+    expect(first.id).not.toBe(second.id);
+    expect(first.createdAt).toBe(second.createdAt);
+
+    // List (newest first, orderNumber tie-break on equal createdAt)
+    // and detail carry the same number.
+    const list = await api.inject({ method: "GET", url: "/api/orders", headers });
+    expect(list.json().data.orders.map((o: { orderNumber: number }) => o.orderNumber)).toEqual([
+      1002, 1001,
+    ]);
+    const detail = await api.inject({ method: "GET", url: `/api/orders/${first.id}`, headers });
+    expect(detail.json().data.order.orderNumber).toBe(1001);
+
+    // Another test-run namespace numbers independently from 1001.
+    const other = await registerUser(api, { "x-test-run-id": "orders-numbering" });
+    await addToCart(
+      api,
+      { cookie: other.cookie, "x-test-run-id": "orders-numbering" },
+      "prod_lamp",
+      1,
+    );
+    const otherOrder = await api.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers: { cookie: other.cookie, "x-test-run-id": "orders-numbering" },
+      payload: CHECKOUT,
+    });
+    expect(otherOrder.json().data.order.orderNumber).toBe(1001);
   });
 
   it("charges flat shipping below the free threshold", async () => {
