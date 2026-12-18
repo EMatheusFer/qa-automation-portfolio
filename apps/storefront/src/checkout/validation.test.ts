@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  firstInvalidAddressField,
   firstInvalidField,
   formatCardExpiry,
   formatCardNumber,
   isStateRequired,
   isValidCardNumber,
   parseCardExpiry,
+  toAddressPayload,
   toCheckoutPayload,
+  validateAddress,
   validateCheckout,
   validateCheckoutField,
   type CheckoutValues,
@@ -113,6 +116,40 @@ describe("checkout validation", () => {
     expect(validateCheckoutField(VALID, "addressLine2", NOW)).toBeUndefined();
     const payload = toCheckoutPayload({ ...VALID, addressLine2: "  Apto 42 " });
     expect(payload.shippingAddress.addressLine2).toBe("Apto 42");
+  });
+
+  it("shares one address rule set between checkout and the saved address", () => {
+    const address = {
+      fullName: VALID.fullName,
+      addressLine: VALID.addressLine,
+      addressLine2: "",
+      city: VALID.city,
+      state: "",
+      postalCode: VALID.postalCode,
+      country: "BR",
+    };
+    expect(validateAddress(address)).toEqual({ state: "required" });
+    expect(firstInvalidAddressField(validateAddress(address))).toBe("state");
+    for (const country of ["PT", "ES", "DE", "GB"]) {
+      expect(validateAddress({ ...address, country })).toEqual({});
+    }
+    for (const country of ["US", "BR", "CA", "AU"]) {
+      expect(validateAddress({ ...address, country }).state).toBe("required");
+    }
+    expect(validateAddress({ ...address, state: "RJ", country: "FR" }).country).toBe(
+      "countryInvalid",
+    );
+    expect(validateAddress({ ...address, state: "RJ", fullName: "x".repeat(101) }).fullName).toBe(
+      "tooLong",
+    );
+    expect(toAddressPayload({ ...address, state: " RJ ", country: "br" })).toEqual({
+      fullName: VALID.fullName,
+      addressLine: VALID.addressLine,
+      city: VALID.city,
+      state: "RJ",
+      postalCode: VALID.postalCode,
+      country: "BR",
+    });
   });
 
   it("validates a single field in context for blur validation", () => {

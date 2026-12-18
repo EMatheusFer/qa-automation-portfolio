@@ -47,6 +47,7 @@ function fakeSession(status: SessionStatus): SessionStore & { set: (s: SessionSt
     init: vi.fn(async () => undefined),
     refresh: vi.fn(async () => undefined),
     signIn: vi.fn(),
+    updateUser: vi.fn(),
     signOut: vi.fn(async () => undefined),
     clearLocal: vi.fn(),
     set: (s) => {

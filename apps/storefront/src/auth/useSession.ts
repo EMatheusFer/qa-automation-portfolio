@@ -35,6 +35,13 @@ export interface SessionStore {
   /** Record a user the API just signed in (login/register response). */
   signIn: (user: AuthUser) => void;
   /**
+   * Record the user returned by a profile update, so the header and
+   * account menu show the new name without a reload. Ignored when it
+   * is not the signed-in user (a stale response must never resurrect
+   * or replace another session).
+   */
+  updateUser: (user: AuthUser) => void;
+  /**
    * Sign out through the API. On failure the local state is kept and the
    * error rethrown: clearing the header while the server session is
    * still alive would be a lie the next reload exposes.
@@ -81,6 +88,12 @@ export function createSessionStore(api: AuthApi = authApi): SessionStore {
     status.value = "authenticated";
   }
 
+  function updateUser(nextUser: AuthUser): void {
+    if (status.value !== "authenticated" || user.value?.id !== nextUser.id) return;
+    generation += 1;
+    user.value = nextUser;
+  }
+
   async function signOut(): Promise<void> {
     await api.logout();
     generation += 1;
@@ -94,7 +107,7 @@ export function createSessionStore(api: AuthApi = authApi): SessionStore {
     status.value = "anonymous";
   }
 
-  return { status, user, init, refresh, signIn, signOut, clearLocal };
+  return { status, user, init, refresh, signIn, updateUser, signOut, clearLocal };
 }
 
 const session = createSessionStore();
