@@ -137,6 +137,34 @@ describe("session store", () => {
     expect(store.status.value).toBe("authenticated");
   });
 
+  it("updateUser renames the signed-in user in place and ignores other users", async () => {
+    let resolveMe: (user: AuthUser | null) => void = () => undefined;
+    const store = createSessionStore(
+      fakeApi({
+        me: vi.fn(
+          () =>
+            new Promise<AuthUser | null>((resolve) => {
+              resolveMe = resolve;
+            }),
+        ),
+      }),
+    );
+    store.signIn(USER);
+    const refreshing = store.refresh();
+    store.updateUser({ ...USER, name: "Matheus QA Lead" });
+    expect(store.user.value?.name).toBe("Matheus QA Lead");
+    // A stale me() answer from before the rename cannot revert it.
+    resolveMe(USER);
+    await refreshing;
+    expect(store.user.value?.name).toBe("Matheus QA Lead");
+
+    store.updateUser({ ...USER, id: "user_2", name: "Someone Else" });
+    expect(store.user.value?.name).toBe("Matheus QA Lead");
+    store.clearLocal();
+    store.updateUser({ ...USER, name: "Ghost" });
+    expect(store.user.value).toBeNull();
+  });
+
   it("signs out and clears local state on success", async () => {
     const store = createSessionStore(fakeApi());
     store.signIn(USER);

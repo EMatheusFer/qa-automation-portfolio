@@ -30,6 +30,7 @@ import {
   type CartStore,
   type ResolvedCart,
 } from "./cart.js";
+import { AccountAddressNamespaces } from "./account.js";
 import { computeOrderTotals, OrderNamespaces, toPublicOrder } from "./orders.js";
 
 export interface BuildAppOptions {
@@ -140,39 +141,59 @@ const addCartItemBodySchema = z.strictObject({
   productId: z.string().trim().min(1).max(100),
   quantity: z.number().int().min(1).max(MAX_CART_QUANTITY).default(1),
 });
+const profileBodySchema = z.strictObject({ name: nameSchema });
+
+/** The eight checkout countries; saved addresses use the same list. */
+export const ADDRESS_COUNTRIES = ["US", "BR", "PT", "ES", "DE", "GB", "CA", "AU"] as const;
+const STATE_OPTIONAL_COUNTRIES = new Set(["PT", "ES", "DE", "GB"]);
+
+/**
+ * Postal address fields shared by checkout and the saved account
+ * address, so the two can never drift: same lengths, same optional
+ * line 2, same state rule (required only for US/BR/CA/AU), same
+ * postal-code shape and same country list. Checkout adds the contact
+ * email; a saved address deliberately does not store one (checkout
+ * always prefills the session email).
+ */
+const addressFields = {
+  fullName: nameSchema,
+  addressLine: z.string().trim().min(1).max(200),
+  // Optional line: "" (or whitespace) means absent, not invalid —
+  // clients that always send the field must not fail validation.
+  addressLine2: z
+    .string()
+    .trim()
+    .max(200)
+    .optional()
+    .transform((value) => (value ? value : undefined)),
+  city: z.string().trim().min(1).max(100),
+  state: z.string().trim().max(100).default(""),
+  postalCode: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9 -]{2,19}$/),
+  country: z.string().trim().toUpperCase().pipe(z.enum(ADDRESS_COUNTRIES)),
+};
+
+function requireStateWhereExpected<T extends { country: string; state: string }>(address: T) {
+  return STATE_OPTIONAL_COUNTRIES.has(address.country) || address.state.length > 0;
+}
+
+const savedAddressBodySchema = z.strictObject(addressFields).refine(requireStateWhereExpected, {
+  message: "State is required for this country.",
+  path: ["state"],
+});
+
 // Checkout: simulated card payment. The full card number never reaches
 // the API — the storefront validates it locally (Luhn/expiry) and sends
 // only last-4 + expiry, so there is no PAN to store, log or leak.
 const checkoutBodySchema = z.strictObject({
   shippingAddress: z
-    .strictObject({
-      fullName: nameSchema,
-      email: emailSchema,
-      addressLine: z.string().trim().min(1).max(200),
-      // Optional line: "" (or whitespace) means absent, not invalid —
-      // clients that always send the field must not fail checkout.
-      addressLine2: z
-        .string()
-        .trim()
-        .max(200)
-        .optional()
-        .transform((value) => (value ? value : undefined)),
-      city: z.string().trim().min(1).max(100),
-      // Optional only where a state/province is not part of the postal
-      // address (mirrors STATE_OPTIONAL_COUNTRIES in the storefront);
-      // the refine below enforces it for the other countries.
-      state: z.string().trim().max(100).default(""),
-      postalCode: z.string().trim().min(3).max(20),
-      country: z
-        .string()
-        .trim()
-        .toUpperCase()
-        .regex(/^[A-Z]{2}$/),
-    })
-    .refine(
-      (address) => ["PT", "ES", "DE", "GB"].includes(address.country) || address.state.length > 0,
-      { message: "State is required for this country.", path: ["state"] },
-    ),
+    .strictObject({ ...addressFields, email: emailSchema })
+    .refine(requireStateWhereExpected, {
+      message: "State is required for this country.",
+      path: ["state"],
+    }),
   payment: z.strictObject({
     method: z.literal("card"),
     last4: z.string().regex(/^\d{4}$/),
@@ -271,7 +292,9 @@ const ECHOABLE_FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 function validationErrorBody(error: z.ZodError, code = "VALIDATION_ERROR") {
   const issue = error.issues[0];
-  const field = issue?.path[0] ?? (issue?.code === "unrecognized_keys" ? issue.keys[0] : undefined);
+  const field =
+    issue?.path[issue.path.length - 1] ??
+    (issue?.code === "unrecognized_keys" ? issue.keys[0] : undefined);
   const message =
     typeof field === "string" && ECHOABLE_FIELD_NAME.test(field)
       ? `Invalid or missing value for "${field}".`
@@ -307,6 +330,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const authNamespaces = new AuthNamespaces(enableTestApi);
   const cartNamespaces = new CartNamespaces();
   const orderNamespaces = new OrderNamespaces();
+  const accountAddressNamespaces = new AccountAddressNamespaces();
   const corsOrigins = parseCorsOrigins(options);
   const now = options.now ?? Date.now;
   const secureCookies = options.secureCookies ?? process.env.NODE_ENV === "production";
@@ -416,6 +440,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       auth: authNamespaces.get(namespace),
       cart: cartNamespaces.get(namespace),
       orders: orderNamespaces.get(namespace),
+      accountAddress: accountAddressNamespaces.get(namespace),
     };
   }
 
@@ -781,6 +806,57 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { data: { cart: resolvedCartFor(stores.catalog, stores.cart, user.id) } };
   });
 
+  // --- Account profile / saved address -----------------------------------
+  // Both are scoped to the session user: there is no user id in the
+  // path or body to tamper with, and another user's data is simply
+  // unreachable. The saved address only prefills checkout; placing an
+  // order never writes it back, and orders snapshot their own address.
+
+  app.patch("/api/account/profile", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    const user = requireUser(request, reply, stores.auth);
+    if (!user) return reply;
+    const parsed = profileBodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send(validationErrorBody(parsed.error));
+    }
+    const updated = stores.auth.updateName(user.id, parsed.data.name);
+    if (!updated) {
+      return reply.code(401).send(errorBody("UNAUTHORIZED", "Authentication required."));
+    }
+    return { data: { user: updated } };
+  });
+
+  app.get("/api/account/address", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    const user = requireUser(request, reply, stores.auth);
+    if (!user) return reply;
+    return { data: { address: stores.accountAddress.get(user.id) } };
+  });
+
+  app.put("/api/account/address", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    const user = requireUser(request, reply, stores.auth);
+    if (!user) return reply;
+    const parsed = savedAddressBodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send(validationErrorBody(parsed.error));
+    }
+    return { data: { address: stores.accountAddress.put(user.id, parsed.data) } };
+  });
+
+  app.delete("/api/account/address", async (request, reply) => {
+    const stores = storesFor(request, reply);
+    if (!stores) return reply;
+    const user = requireUser(request, reply, stores.auth);
+    if (!user) return reply;
+    stores.accountAddress.delete(user.id);
+    return reply.code(204).send();
+  });
+
   // --- Checkout / orders --------------------------------------------------
   // Identification is mandatory: checkout and orders require the session.
   // Payment is simulated (no gateway, no cost, no full card number).
@@ -971,6 +1047,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       authNamespaces.get(namespace).clear();
       cartNamespaces.get(namespace).clear();
       orderNamespaces.get(namespace).clear();
+      accountAddressNamespaces.get(namespace).clear();
       return { data: { scenario: parsed.data.scenario, products } };
     });
 
@@ -1042,6 +1119,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       stores.auth.purgeUser(request.params.id);
       stores.cart.purgeUser(request.params.id);
       stores.orders.purgeUser(request.params.id);
+      stores.accountAddress.purgeUser(request.params.id);
       return reply.code(204).send();
     });
 

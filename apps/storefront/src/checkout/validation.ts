@@ -6,9 +6,9 @@
  * never sent — only last-4 and expiry leave the browser.
  */
 
-export interface CheckoutValues {
+/** Postal address shared by checkout and the saved account address. */
+export interface AddressValues {
   fullName: string;
-  email: string;
   addressLine: string;
   /** Optional apartment/suite line; empty string when unused. */
   addressLine2: string;
@@ -16,6 +16,25 @@ export interface CheckoutValues {
   state: string;
   postalCode: string;
   country: string;
+}
+
+export type AddressField = keyof AddressValues;
+
+export const ADDRESS_FIELDS: AddressField[] = [
+  "fullName",
+  "addressLine",
+  "addressLine2",
+  "city",
+  "state",
+  "postalCode",
+  "country",
+];
+
+/** The eight countries offered at checkout and for a saved address. */
+export const ADDRESS_COUNTRIES = ["US", "BR", "PT", "ES", "DE", "GB", "CA", "AU"] as const;
+
+export interface CheckoutValues extends AddressValues {
+  email: string;
   cardNumber: string;
   cardExpiry: string;
   cardCvc: string;
@@ -41,8 +60,10 @@ export const CHECKOUT_FIELDS: CheckoutField[] = [
 /** Error keys into messages.checkout.errors, one per failure kind. */
 export type CheckoutErrorKey =
   | "required"
+  | "tooLong"
   | "emailInvalid"
   | "postalCodeInvalid"
+  | "countryInvalid"
   | "cardNumberInvalid"
   | "cardExpiryInvalid"
   | "cardExpired"
@@ -118,12 +139,27 @@ export function formatCardExpiry(value: string): string {
   return `${digits.slice(0, 2)}/${digits.slice(2)}`;
 }
 
-export function validateCheckout(
-  values: CheckoutValues,
-  now: Date = new Date(),
-): CheckoutErrorKeys {
-  const errors: CheckoutErrorKeys = {};
-  const required = (field: CheckoutField) => {
+export type AddressErrorKeys = Partial<Record<AddressField, CheckoutErrorKey>>;
+
+const ADDRESS_MAX_LENGTHS: Record<AddressField, number> = {
+  fullName: 100,
+  addressLine: 200,
+  addressLine2: 200,
+  city: 100,
+  state: 100,
+  postalCode: 20,
+  country: 2,
+};
+
+/**
+ * The one address rule set, used by checkout and the saved-address
+ * form and mirrored by the API schema: required after trim, the same
+ * maximum lengths, state required only for US/BR/CA/AU, the same
+ * postal-code shape and the same eight-country list.
+ */
+export function validateAddress(values: AddressValues): AddressErrorKeys {
+  const errors: AddressErrorKeys = {};
+  const required = (field: AddressField) => {
     if (!values[field].trim()) errors[field] = "required";
   };
   required("fullName");
@@ -132,13 +168,57 @@ export function validateCheckout(
   if (isStateRequired(values.country)) required("state");
   required("country");
 
-  if (!values.email.trim()) errors.email = "required";
-  else if (!EMAIL_PATTERN.test(values.email.trim())) errors.email = "emailInvalid";
+  for (const field of ADDRESS_FIELDS) {
+    if (!errors[field] && values[field].trim().length > ADDRESS_MAX_LENGTHS[field]) {
+      errors[field] = "tooLong";
+    }
+  }
 
   if (!values.postalCode.trim()) errors.postalCode = "required";
   else if (!/^[A-Za-z0-9][A-Za-z0-9 -]{2,19}$/.test(values.postalCode.trim())) {
     errors.postalCode = "postalCodeInvalid";
   }
+  if (
+    values.country.trim() &&
+    !(ADDRESS_COUNTRIES as readonly string[]).includes(values.country.trim().toUpperCase())
+  ) {
+    errors.country = "countryInvalid";
+  }
+  return errors;
+}
+
+export function validateAddressField(
+  values: AddressValues,
+  field: AddressField,
+): CheckoutErrorKey | undefined {
+  return validateAddress(values)[field];
+}
+
+export function firstInvalidAddressField(errors: AddressErrorKeys): AddressField | undefined {
+  return ADDRESS_FIELDS.find((field) => errors[field] !== undefined);
+}
+
+/** Canonical saved-address payload: trimmed, empty line 2 omitted. */
+export function toAddressPayload(values: AddressValues) {
+  return {
+    fullName: values.fullName.trim(),
+    addressLine: values.addressLine.trim(),
+    ...(values.addressLine2.trim() ? { addressLine2: values.addressLine2.trim() } : {}),
+    city: values.city.trim(),
+    state: values.state.trim(),
+    postalCode: values.postalCode.trim(),
+    country: values.country.trim().toUpperCase(),
+  };
+}
+
+export function validateCheckout(
+  values: CheckoutValues,
+  now: Date = new Date(),
+): CheckoutErrorKeys {
+  const errors: CheckoutErrorKeys = { ...validateAddress(values) };
+
+  if (!values.email.trim()) errors.email = "required";
+  else if (!EMAIL_PATTERN.test(values.email.trim())) errors.email = "emailInvalid";
 
   if (!values.cardNumber.trim()) errors.cardNumber = "required";
   else if (!isValidCardNumber(values.cardNumber)) errors.cardNumber = "cardNumberInvalid";
@@ -177,14 +257,8 @@ export function toCheckoutPayload(values: CheckoutValues) {
   const digits = values.cardNumber.replace(/[\s-]/g, "");
   return {
     shippingAddress: {
-      fullName: values.fullName.trim(),
+      ...toAddressPayload(values),
       email: values.email.trim(),
-      addressLine: values.addressLine.trim(),
-      ...(values.addressLine2.trim() ? { addressLine2: values.addressLine2.trim() } : {}),
-      city: values.city.trim(),
-      state: values.state.trim(),
-      postalCode: values.postalCode.trim(),
-      country: values.country,
     },
     payment: {
       method: "card" as const,

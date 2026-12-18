@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
+import type { SavedAddress } from "../account/accountApi";
 import {
+  ADDRESS_FIELDS,
   CHECKOUT_FIELDS,
   formatCardExpiry,
   formatCardNumber,
@@ -27,34 +29,77 @@ import FormAlert from "./FormAlert.vue";
  * fields become readonly (never disabled, which would drop focus
  * from the focused control to <body>) and re-submit is guarded. The full card number
  * stays in this component — the parent sends only last-4/expiry.
+ * A saved address (when the parent could load one) prefills name and
+ * address fields the user has not touched yet; everything stays
+ * editable, edits here never write back to the saved address, and
+ * the email always comes from the session, never the saved address.
  */
 const props = withDefaults(
   defineProps<{
     locale?: Locale;
     initialEmail?: string;
     initialName?: string;
+    /** Saved address to prefill from; null/undefined leaves blanks. */
+    initialAddress?: SavedAddress | null;
     submitting?: boolean;
     /** Order total for the CTA label ("Place order · $X"). */
     totalCents?: number;
   }>(),
-  { locale: "en", initialEmail: "", initialName: "", submitting: false, totalCents: undefined },
+  {
+    locale: "en",
+    initialEmail: "",
+    initialName: "",
+    initialAddress: null,
+    submitting: false,
+    totalCents: undefined,
+  },
 );
 const emit = defineEmits<{ submit: [values: CheckoutValues] }>();
 
 const copy = computed(() => messages[props.locale].checkout);
 const values = reactive<CheckoutValues>({
-  fullName: props.initialName,
+  fullName: props.initialAddress?.fullName ?? props.initialName,
   email: props.initialEmail,
-  addressLine: "",
-  addressLine2: "",
-  city: "",
-  state: "",
-  postalCode: "",
-  country: props.locale === "pt-BR" ? "BR" : "US",
+  addressLine: props.initialAddress?.addressLine ?? "",
+  addressLine2: props.initialAddress?.addressLine2 ?? "",
+  city: props.initialAddress?.city ?? "",
+  state: props.initialAddress?.state ?? "",
+  postalCode: props.initialAddress?.postalCode ?? "",
+  country: props.initialAddress?.country ?? (props.locale === "pt-BR" ? "BR" : "US"),
   cardNumber: "",
   cardExpiry: "",
   cardCvc: "",
 });
+/** Fields the user typed in: late prefill must never overwrite them. */
+const dirtyFields = new Set<CheckoutField>();
+
+// The saved address is fetched without blocking checkout, so it can
+// arrive after the form mounted; apply it only to untouched fields.
+watch(
+  () => props.initialAddress,
+  (address) => {
+    if (!address) return;
+    const prefill: Record<string, string> = {
+      ...address,
+      addressLine2: address.addressLine2 ?? "",
+    };
+    for (const field of ADDRESS_FIELDS) {
+      if (!dirtyFields.has(field)) values[field] = prefill[field] ?? "";
+    }
+  },
+);
+watch(
+  () => props.initialEmail,
+  (email) => {
+    if (!dirtyFields.has("email")) values.email = email;
+  },
+);
+watch(
+  () => props.initialName,
+  (name) => {
+    if (!props.initialAddress && !dirtyFields.has("fullName")) values.fullName = name;
+  },
+);
 const errorKeys = ref<CheckoutErrorKeys>({});
 const submittedOnce = ref(false);
 const summaryRef = ref<HTMLElement | null>(null);
@@ -114,6 +159,7 @@ function setFieldError(field: CheckoutField) {
 }
 
 function onFieldInput(field: CheckoutField, raw: string) {
+  dirtyFields.add(field);
   let value = raw;
   if (field === "cardNumber") value = formatCardNumber(raw);
   else if (field === "cardExpiry") {

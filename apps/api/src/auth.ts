@@ -577,6 +577,18 @@ export class AuthStore {
     return user ? toPublicUser(user) : undefined;
   }
 
+  /**
+   * Profile rename for the session user only. The caller validates the
+   * name with the same schema as registration; trimming here keeps the
+   * stored value canonical even if another caller forgets.
+   */
+  updateName(userId: string, name: string): PublicUser | undefined {
+    const user = this.usersById.get(userId);
+    if (!user) return undefined;
+    user.name = name.trim();
+    return toPublicUser(user);
+  }
+
   logout(token: string | undefined): void {
     if (token) this.sessions.delete(hashToken(token));
   }

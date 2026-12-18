@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
+import { accountApi, type SavedAddress } from "../account/accountApi";
 import { useSession } from "../auth/useSession";
 import { orderApi, OrderApiError, shippingForSubtotal } from "../checkout/orderApi";
 import { toCheckoutPayload, type CheckoutValues } from "../checkout/validation";
@@ -18,6 +19,17 @@ import { useLocale } from "../composables/useLocale";
  * block checkout with an explanation instead of being silently dropped
  * or charged. One idempotency key per checkout attempt makes a retry
  * after a network failure return the same order, never a duplicate.
+ * The saved address is fetched in parallel and only prefills the
+ * form: a failed lookup never blocks checkout, editing the prefilled
+ * fields never updates the saved address, and placing the order
+ * never saves one automatically.
+ *
+ * Multi-tab isolation: if the signed-in user changes under this page
+ * (sign-out/sign-in in another tab, discovered on focus refresh),
+ * the prefill resets and refetches for the new user and the form is
+ * keyed by user id, so the previous user's address, typed fields and
+ * card can never be submitted under the new session. A late answer
+ * for the previous user is dropped by the captured-id guard.
  */
 const router = useRouter();
 const session = useSession();
@@ -27,6 +39,7 @@ const { locale, copy } = useLocale();
 const submitting = ref(false);
 const submitError = ref<"generic" | "cart-changed" | null>(null);
 const idempotencyKey = ref(newIdempotencyKey());
+const savedAddress = ref<SavedAddress | null>(null);
 
 function newIdempotencyKey(): string {
   const random =
@@ -45,6 +58,35 @@ const isEmpty = computed(() => cart.lines.value.length === 0);
 onMounted(() => {
   void cart.refresh();
 });
+
+// Prefill follows the session user, not just the mount: reset first
+// (sync flush, before the keyed form remounts, so no frame shows the
+// previous user's address), then refetch for the new user. Also
+// covers mounting while the session is still loading and signing in
+// afterwards. Anonymous never fetches — there is nothing to prefill.
+let prefillGeneration = 0;
+watch(
+  () => session.user.value?.id ?? null,
+  (userId) => {
+    const generation = ++prefillGeneration;
+    savedAddress.value = null;
+    submitError.value = null;
+    idempotencyKey.value = newIdempotencyKey();
+    if (!userId) return;
+    void accountApi
+      .getAddress()
+      .then((address) => {
+        if (generation !== prefillGeneration || session.user.value?.id !== userId) return;
+        savedAddress.value = address;
+      })
+      .catch(() => {
+        if (generation !== prefillGeneration || session.user.value?.id !== userId) return;
+        // Prefill is a convenience: checkout proceeds with blank fields.
+        savedAddress.value = null;
+      });
+  },
+  { immediate: true, flush: "sync" },
+);
 
 async function onSubmit(values: CheckoutValues): Promise<void> {
   if (submitting.value) return;
@@ -176,10 +218,15 @@ async function onSubmit(values: CheckoutValues): Promise<void> {
               : copy.checkout.errorText
           }}
         </FormAlert>
+        <!-- Keyed by user id: a session switch remounts the form,
+             discarding the previous user's prefill, typed fields and
+             card instead of carrying them into the new session. -->
         <CheckoutForm
+          :key="session.user.value?.id ?? 'anonymous'"
           :locale="locale"
           :initial-email="session.user.value?.email ?? ''"
           :initial-name="session.user.value?.name ?? ''"
+          :initial-address="savedAddress"
           :submitting="submitting"
           :total-cents="totalCents"
           @submit="onSubmit"

@@ -335,6 +335,60 @@ describe("checkout / orders API", () => {
     expect(response.statusCode).toBe(400);
   });
 
+  it("rejects a checkout country outside the eight-country list, naming the leaf field", async () => {
+    const api = await buildTestApp();
+    const { cookie } = await registerUser(api);
+    await addToCart(api, { cookie }, "prod_lamp", 1);
+    // "FR" is a real two-letter code, just not one of the eight
+    // checkout countries (US/BR/PT/ES/DE/GB/CA/AU) the address rule
+    // allows; the error names the leaf field inside shippingAddress,
+    // never the parent object, so a form can highlight the control.
+    const response = await api.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers: { cookie },
+      payload: {
+        ...CHECKOUT,
+        shippingAddress: { ...CHECKOUT.shippingAddress, country: "FR" },
+      },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toEqual({
+      code: "VALIDATION_ERROR",
+      message: 'Invalid or missing value for "country".',
+    });
+    // The refused checkout left the cart (and stock) untouched.
+    const cart = await api.inject({ method: "GET", url: "/api/cart", headers: { cookie } });
+    expect(cart.json().data.cart.items).toHaveLength(1);
+  });
+
+  it("rejects a malformed checkout postal code, naming the leaf field", async () => {
+    const api = await buildTestApp();
+    const { cookie } = await registerUser(api);
+    await addToCart(api, { cookie }, "prod_lamp", 1);
+    // Postal shape: 3-20 chars, letters/digits/spaces/hyphens,
+    // starting alphanumeric. Both a symbol-only value and a too-short
+    // one fail, and the error names postalCode, not shippingAddress.
+    for (const postalCode of ["!!", "12"]) {
+      const response = await api.inject({
+        method: "POST",
+        url: "/api/orders",
+        headers: { cookie },
+        payload: {
+          ...CHECKOUT,
+          shippingAddress: { ...CHECKOUT.shippingAddress, postalCode },
+        },
+      });
+      expect(response.statusCode, postalCode).toBe(400);
+      expect(response.json().error, postalCode).toEqual({
+        code: "VALIDATION_ERROR",
+        message: 'Invalid or missing value for "postalCode".',
+      });
+    }
+    const cart = await api.inject({ method: "GET", url: "/api/cart", headers: { cookie } });
+    expect(cart.json().data.cart.items).toHaveLength(1);
+  });
+
   it("is idempotent per key: a retry returns the same order, stock moves once", async () => {
     const api = await buildTestApp();
     const { cookie } = await registerUser(api);
