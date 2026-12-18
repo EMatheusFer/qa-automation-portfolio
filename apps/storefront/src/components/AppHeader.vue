@@ -12,8 +12,10 @@ import ThemeToggle from "./ThemeToggle.vue";
 import UserMenu from "./UserMenu.vue";
 
 /**
- * Store header reflecting the session. Visitors get a clear entry:
- * bordered Sign in next to the primary Create account. Signed-in users
+ * Store header reflecting the session. Visitors get one clear entry:
+ * a single primary Sign in button; creating an account lives on the
+ * login screen as its secondary action, so the header never offers
+ * two competing account entries. Signed-in users
  * are greeted by name and their avatar opens the account menu, which
  * owns My account, My orders, theme, language and Sign out. Decision
  * for visitors (and the loading/unavailable session states, where no
@@ -195,7 +197,7 @@ function onToggleTheme() {
           </template>
           <template v-else>
             <RouterLink
-              class="app-header__link app-header__link--sign-in"
+              class="app-header__link app-header__link--primary"
               to="/login"
               data-testid="header-sign-in"
             >
@@ -214,13 +216,6 @@ function onToggleTheme() {
                 <path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" />
               </svg>
               {{ copy.header.signIn }}
-            </RouterLink>
-            <RouterLink
-              class="app-header__link app-header__link--primary"
-              to="/register"
-              data-testid="header-create-account"
-            >
-              {{ copy.header.createAccount }}
             </RouterLink>
           </template>
         </nav>
@@ -329,10 +324,6 @@ function onToggleTheme() {
 }
 .app-header__link:hover {
   background: var(--color-surface-elevated);
-}
-.app-header__link--sign-in {
-  border-color: var(--color-border-strong);
-  background: var(--color-surface);
 }
 .app-header__link--primary {
   border-color: var(--color-primary);

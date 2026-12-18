@@ -188,8 +188,14 @@ defineExpose({ focusFormError, focusField });
       </form>
 
       <template #footer>
-        {{ copy.login.noAccount }}
-        <RouterLink class="auth-link" :to="registerTo" data-testid="login-register-link">
+        <!-- The header offers only Sign in, so account creation is the
+             clear secondary action here, not a quiet text link. -->
+        <span class="auth-footer-note">{{ copy.login.noAccount }}</span>
+        <RouterLink
+          class="auth-link auth-link--secondary"
+          :to="registerTo"
+          data-testid="login-register-link"
+        >
           {{ copy.login.createAccount }}
         </RouterLink>
       </template>

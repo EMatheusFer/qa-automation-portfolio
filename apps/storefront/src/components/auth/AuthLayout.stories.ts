@@ -18,7 +18,7 @@ const meta = {
     template: `
       <AuthLayout v-bind="args">
         <p style="margin:0;color:var(--color-text-muted)">Form fields go here.</p>
-        <template #footer>New to QA Store? <a class="auth-link" href="/register">Create an account</a></template>
+        <template #footer><span class="auth-footer-note">New to QA Store?</span><a class="auth-link auth-link--secondary" href="/register">Create account</a></template>
       </AuthLayout>`,
   }),
 } satisfies Meta<typeof AuthLayout>;
@@ -38,7 +38,7 @@ export const Portuguese: Story = {
     template: `
       <AuthLayout v-bind="args">
         <p style="margin:0;color:var(--color-text-muted)">Os campos do formulário entram aqui.</p>
-        <template #footer>Novo na QA Store? <a class="auth-link" href="/register">Criar uma conta</a></template>
+        <template #footer><span class="auth-footer-note">Novo na QA Store?</span><a class="auth-link auth-link--secondary" href="/register">Criar conta</a></template>
       </AuthLayout>`,
   }),
 };

@@ -58,6 +58,13 @@ export interface OrderPayment {
 
 export interface Order {
   id: string;
+  /**
+   * Human-friendly sequential number shown to customers ("#1001").
+   * Assigned per namespace store, starting at FIRST_ORDER_NUMBER and
+   * never reused within the store's lifetime; the internal `id`
+   * stays the API/test identifier and is never shown in the UI.
+   */
+  orderNumber: number;
   userId: string;
   status: "confirmed";
   items: OrderItem[];
@@ -76,6 +83,7 @@ export type PublicOrder = Omit<Order, "userId">;
 export function toPublicOrder(order: Order): PublicOrder {
   return structuredClone({
     id: order.id,
+    orderNumber: order.orderNumber,
     status: order.status,
     items: order.items,
     subtotalCents: order.subtotalCents,
@@ -88,8 +96,12 @@ export function toPublicOrder(order: Order): PublicOrder {
   });
 }
 
+/** First customer-facing order number in a fresh namespace. */
+export const FIRST_ORDER_NUMBER = 1001;
+
 export class OrderStore {
   private readonly ordersById = new Map<string, Order>();
+  private nextOrderNumber = FIRST_ORDER_NUMBER;
   /** `${userId}:${idempotencyKey}` → order id, for safe checkout retries. */
   private readonly orderIdByIdempotencyKey = new Map<string, string>();
 
@@ -110,6 +122,7 @@ export class OrderStore {
   }): Order {
     const order: Order = {
       id: `ord_${randomUUID()}`,
+      orderNumber: this.nextOrderNumber++,
       userId: input.userId,
       status: "confirmed",
       items: structuredClone(input.items),
@@ -129,10 +142,15 @@ export class OrderStore {
   }
 
   listFor(userId: string): Order[] {
-    return [...this.ordersById.values()]
-      .filter((order) => order.userId === userId)
-      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
-      .map((order) => structuredClone(order));
+    return (
+      [...this.ordersById.values()]
+        .filter((order) => order.userId === userId)
+        // Newest first; orders created in the same millisecond tie on
+        // createdAt, so break the tie by orderNumber (later order first)
+        // instead of leaking Map insertion order.
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.orderNumber - a.orderNumber)
+        .map((order) => structuredClone(order))
+    );
   }
 
   /** Own orders only: another user's order is indistinguishable from absent. */
@@ -159,6 +177,9 @@ export class OrderStore {
   clear(): void {
     this.ordersById.clear();
     this.orderIdByIdempotencyKey.clear();
+    // A cleared (reset/seeded) namespace starts numbering over, so
+    // test scenarios see deterministic order numbers.
+    this.nextOrderNumber = FIRST_ORDER_NUMBER;
   }
 }
 

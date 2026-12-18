@@ -100,6 +100,27 @@ withDefaults(
   outline: 2px solid var(--color-text);
   outline-offset: 2px;
 }
+/* Secondary action (Create account on the login screen): a full-width
+   bordered button look, same tokens as BaseButton secondary. It stays
+   a link — it navigates, it does not submit. */
+.auth-layout :deep(.auth-footer-note) {
+  display: block;
+  margin-bottom: var(--space-2);
+}
+.auth-layout :deep(.auth-link--secondary) {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  text-decoration: none;
+}
+.auth-layout :deep(.auth-link--secondary:hover) {
+  background: var(--color-surface-elevated);
+}
 @media (max-width: 40rem) {
   .auth-layout {
     padding: var(--space-6) var(--space-4);

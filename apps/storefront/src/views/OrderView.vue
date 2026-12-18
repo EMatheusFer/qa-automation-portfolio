@@ -12,7 +12,8 @@ import { useLocale } from "../composables/useLocale";
 /**
  * Order confirmation / detail (`/orders/:id`, protected). The same page
  * serves the post-checkout confirmation and later visits from My
- * account; another account's order answers not-found, like the API.
+ * orders; another account's order answers not-found, like the API.
+ * The friendly order number is shown, never the internal id.
  */
 const route = useRoute();
 const router = useRouter();
@@ -59,11 +60,11 @@ watch(() => route.params.id, load);
       v-else-if="status === 'not-found'"
       :title="copy.orders.notFoundTitle"
       :description="copy.orders.notFoundText"
-      :action-label="copy.orders.backToAccount"
+      :action-label="copy.orders.backToMyOrders"
       :heading-level="1"
       test-id="order-not-found"
       action-test-id="order-not-found-back"
-      @action="router.push('/account')"
+      @action="router.push('/orders')"
     />
 
     <template v-else-if="order">
@@ -72,7 +73,7 @@ watch(() => route.params.id, load);
       </FormAlert>
       <OrderDetails :order="order" :locale="locale" />
       <div class="order-page__actions">
-        <BaseLinkButton variant="secondary" to="/account#orders" test-id="order-back-to-orders">
+        <BaseLinkButton variant="secondary" to="/orders" test-id="order-back-to-orders">
           {{ copy.orders.backToMyOrders }}
         </BaseLinkButton>
         <RouterLink class="order-page__continue" to="/catalog" data-testid="order-continue">

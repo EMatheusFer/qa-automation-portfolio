@@ -52,7 +52,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Closed: Story = {};
-export const Open: Story = { args: { initiallyOpen: true } };
+export const Open: Story = {
+  args: { initiallyOpen: true },
+  play: async ({ canvasElement }) => {
+    const themeSwitch = within(canvasElement).getByTestId("user-menu-theme-toggle");
+    await expect(themeSwitch).toHaveAttribute("aria-checked", "false");
+    await expect(themeSwitch).toHaveTextContent("Dark mode");
+  },
+};
 // Dark stories must set the theme global: the preview decorator keys
 // the CSS variables off it, so the `theme` arg alone rendered light.
 export const OpenDark: Story = {
@@ -62,16 +69,28 @@ export const OpenDark: Story = {
     const canvas = within(canvasElement);
     await expect(document.documentElement.dataset.theme).toBe("dark");
     await expect(canvas.getByTestId("header-user-menu")).toBeVisible();
-    await expect(canvas.getByTestId("user-menu-theme-dark")).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    const themeSwitch = canvas.getByTestId("user-menu-theme-toggle");
+    await expect(themeSwitch).toHaveAttribute("role", "menuitemcheckbox");
+    await expect(themeSwitch).toHaveAttribute("aria-checked", "true");
+    await expect(themeSwitch).toHaveTextContent("Dark mode");
   },
 };
-export const PortugueseOpen: Story = { args: { initiallyOpen: true, locale: "pt-BR" } };
+export const PortugueseOpen: Story = {
+  args: { initiallyOpen: true, locale: "pt-BR" },
+  play: async ({ canvasElement }) => {
+    const themeSwitch = within(canvasElement).getByTestId("user-menu-theme-toggle");
+    await expect(themeSwitch).toHaveAttribute("aria-checked", "false");
+    await expect(themeSwitch).toHaveTextContent("Modo escuro");
+  },
+};
 export const PortugueseDarkOpen: Story = {
   args: { initiallyOpen: true, locale: "pt-BR", theme: "dark" },
   globals: { theme: "dark" },
+  play: async ({ canvasElement }) => {
+    const themeSwitch = within(canvasElement).getByTestId("user-menu-theme-toggle");
+    await expect(themeSwitch).toHaveAttribute("aria-checked", "true");
+    await expect(themeSwitch).toHaveTextContent("Modo escuro");
+  },
 };
 export const SingleName: Story = {
   args: { user: { ...USER, name: "Madonna", email: "madonna@example.com" } },

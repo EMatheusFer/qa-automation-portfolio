@@ -51,16 +51,22 @@ const visitor = {
 };
 
 describe("AppHeader visitor state", () => {
-  it("shows a clear sign-in/create-account entry and discreet preferences", async () => {
+  it("shows one single Sign in entry and discreet preferences", async () => {
     const html = await render(AppHeader, visitor);
     expect(html).toContain('data-testid="header-sign-in"');
     expect(html).toContain('href="/login"');
     expect(html).toContain("Sign in");
-    expect(html).toContain('data-testid="header-create-account"');
-    expect(html).toContain('href="/register"');
-    expect(html).toContain("Create account");
-    // Visitors keep theme/language without needing an account.
+    // Exactly one account entry: account creation lives on the login
+    // screen, never as a second header button/link.
+    expect(html.match(/data-testid="header-sign-in"/g)).toHaveLength(1);
+    expect(html).not.toContain('data-testid="header-create-account"');
+    expect(html).not.toContain('href="/register"');
+    expect(html).not.toContain("Create account");
+    // Visitors keep theme/language without needing an account: the
+    // dark-mode switch is off in the light theme.
     expect(html).toContain('data-testid="theme-toggle"');
+    expect(html).toMatch(/role="switch"[^>]*aria-checked="false"[^>]*data-testid="theme-toggle"/);
+    expect(html).toContain("Dark mode");
     expect(html).toContain('data-testid="locale-en"');
     expect(html).toContain('data-testid="locale-pt"');
     // No user menu before sign-in.
@@ -80,7 +86,10 @@ describe("AppHeader visitor state", () => {
     const filled = await render(AppHeader, { ...visitor, locale: "pt-BR", cartCount: 3 });
     expect(filled).toContain('aria-label="Carrinho, 3 itens"');
     expect(filled).toContain("Entrar");
-    expect(filled).toContain("Criar conta");
+    expect(filled.match(/data-testid="header-sign-in"/g)).toHaveLength(1);
+    expect(filled).not.toContain("Criar conta");
+    expect(filled).toContain("Modo escuro");
+    expect(filled).not.toContain('href="/register"');
     expect(filled).toContain("Carrinho");
   });
 
@@ -89,6 +98,8 @@ describe("AppHeader visitor state", () => {
       const html = await render(AppHeader, { ...visitor, sessionStatus });
       expect(html).toContain('data-testid="theme-toggle"');
       expect(html).not.toContain('data-testid="header-sign-in"');
+      expect(html).not.toContain('data-testid="header-create-account"');
+      expect(html).not.toContain('href="/register"');
       expect(html).not.toContain('data-testid="header-user-menu-button"');
       expectUniqueTestIds(html);
     }
@@ -168,12 +179,15 @@ describe("AppHeader current page and compact checkout header", () => {
     // Preferences stay in place for visitors.
     expect(html).toContain('data-testid="theme-toggle"');
     expect(html).toContain('data-testid="locale-en"');
+    // Compact visitor header keeps the single Sign in entry.
+    expect(html.match(/data-testid="header-sign-in"/g)).toHaveLength(1);
+    expect(html).not.toContain('href="/register"');
     expectUniqueTestIds(html);
   });
 });
 
 describe("UserMenu open state", () => {
-  it("shows identity, account/orders links and checked theme/language radios", async () => {
+  it("shows identity, account/orders links, dark-mode switch and checked language radios", async () => {
     const html = await render(UserMenu, {
       locale: "pt-BR",
       theme: "dark",
@@ -190,17 +204,24 @@ describe("UserMenu open state", () => {
     expect(html).toContain('href="/account"');
     expect(html).toContain("Minha conta");
     expect(html).toContain('data-testid="user-menu-my-orders"');
-    expect(html).toContain('href="/account#orders"');
+    expect(html).toContain('href="/orders"');
     expect(html).toContain("Meus pedidos");
     expect(html).toContain('data-testid="user-menu-sign-out"');
     expect(html).toContain("Sair");
-    // Exactly the active theme/language are checked.
-    expect(html).toMatch(/aria-checked="true"[^>]*data-testid="user-menu-theme-dark"/);
-    expect(html).toMatch(/aria-checked="false"[^>]*data-testid="user-menu-theme-light"/);
+    // The dark-mode switch is checked in the dark theme, labelled in PT.
+    expect(html).toContain('data-testid="user-menu-theme-toggle"');
+    expect(html).toMatch(
+      /role="menuitemcheckbox"[^>]*aria-checked="true"[^>]*data-testid="user-menu-theme-toggle"/,
+    );
+    expect(html).toContain("Modo escuro");
+    expect(html).not.toContain('data-testid="user-menu-theme-dark"');
+    expect(html).not.toContain('data-testid="user-menu-theme-light"');
+    // Exactly the active language is checked.
     expect(html).toMatch(/aria-checked="true"[^>]*data-testid="user-menu-locale-pt"/);
     expect(html).toMatch(/aria-checked="false"[^>]*data-testid="user-menu-locale-en"/);
     expect(html.match(/role="menuitem"/g)).toHaveLength(3);
-    expect(html.match(/role="menuitemradio"/g)).toHaveLength(4);
+    expect(html.match(/role="menuitemradio"/g)).toHaveLength(2);
+    expect(html.match(/role="menuitemcheckbox"/g)).toHaveLength(1);
     expectUniqueTestIds(html);
   });
 

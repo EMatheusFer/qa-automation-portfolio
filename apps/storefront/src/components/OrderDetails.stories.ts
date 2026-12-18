@@ -3,6 +3,7 @@ import OrderDetails from "./OrderDetails.vue";
 
 const order = {
   id: "ord_00000000-0000-4000-8000-000000000001",
+  orderNumber: 1001,
   status: "confirmed" as const,
   items: [
     {
