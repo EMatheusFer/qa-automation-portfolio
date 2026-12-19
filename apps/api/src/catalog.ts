@@ -541,6 +541,14 @@ export function queryProducts(products: Product[], query: ProductQuery): Product
 
 export class CatalogStore {
   private products = new Map<string, Product>();
+  /**
+   * Old slug → product id, recorded when an admin rename changes a
+   * slug. Old links keep working: the product route answers a 308 to
+   * the canonical slug, and the old slug stays reserved (creating or
+   * renaming another product onto it is a slug clash) while the alias
+   * exists. Aliases die with their product (delete/purge/reset).
+   */
+  private slugAliases = new Map<string, string>();
 
   constructor() {
     this.reset("default");
@@ -551,19 +559,41 @@ export class CatalogStore {
   }
 
   findByIdOrSlug(idOrSlug: string): Product | undefined {
+    const aliasTarget = this.slugAliases.get(idOrSlug);
     const product =
       this.products.get(idOrSlug) ??
-      [...this.products.values()].find((candidate) => candidate.slug === idOrSlug);
+      [...this.products.values()].find((candidate) => candidate.slug === idOrSlug) ??
+      (aliasTarget ? this.products.get(aliasTarget) : undefined);
     return product ? structuredClone(product) : undefined;
+  }
+
+  /**
+   * Canonical slug when `idOrSlug` is a renamed product's old slug,
+   * undefined otherwise (canonical slug, id, or unknown value).
+   */
+  resolveSlugAlias(idOrSlug: string): string | undefined {
+    const aliasTarget = this.slugAliases.get(idOrSlug);
+    if (!aliasTarget) return undefined;
+    const product = this.products.get(aliasTarget);
+    return product && product.slug !== idOrSlug ? product.slug : undefined;
   }
 
   seed(scenario: SeedScenario): Product[] {
     if (scenario === "empty") {
       this.products.clear();
+      this.slugAliases.clear();
       return [];
     }
 
     for (const product of defaultProducts) {
+      // A seeded canonical slug wins over any alias pointing elsewhere,
+      // and a slug renamed away before seeding stays a redirect alias
+      // instead of silently dying.
+      this.slugAliases.delete(product.slug);
+      const existing = this.products.get(product.id);
+      if (existing && existing.slug !== product.slug) {
+        this.slugAliases.set(existing.slug, product.id);
+      }
       this.products.set(product.id, {
         ...structuredClone(product),
         stock: scenario === "out-of-stock" ? 0 : product.stock,
@@ -574,6 +604,7 @@ export class CatalogStore {
 
   purge(): void {
     this.products.clear();
+    this.slugAliases.clear();
   }
 
   /**
@@ -596,19 +627,30 @@ export class CatalogStore {
 
   /** Admin create: inserts a product whose id/slug were checked unique. */
   insertProduct(product: Product): Product {
+    this.slugAliases.delete(product.slug);
     this.products.set(product.id, structuredClone(product));
     return structuredClone(product);
   }
 
   /** Admin update: replaces the stored product with the merged result. */
   replaceProduct(product: Product): Product | undefined {
-    if (!this.products.has(product.id)) return undefined;
+    const previous = this.products.get(product.id);
+    if (!previous) return undefined;
+    if (previous.slug !== product.slug) {
+      // Keep the old slug working as a redirect alias; the new slug is
+      // canonical now, so it stops being anyone's alias.
+      this.slugAliases.set(previous.slug, product.id);
+      this.slugAliases.delete(product.slug);
+    }
     this.products.set(product.id, structuredClone(product));
     return structuredClone(product);
   }
 
   /** Removes exactly one product by id; returns whether it existed. */
   purgeById(id: string): boolean {
+    for (const [alias, target] of this.slugAliases) {
+      if (target === id) this.slugAliases.delete(alias);
+    }
     return this.products.delete(id);
   }
 

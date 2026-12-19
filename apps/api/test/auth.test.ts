@@ -231,6 +231,74 @@ describe("auth API", () => {
     expect(anonymous.statusCode).toBe(204);
   });
 
+  it("logs out with an empty JSON body instead of failing and keeping the session", async () => {
+    const api = await buildTestApp();
+    const cookie = cookiePair(await register(api));
+
+    // Common client pattern: Content-Type application/json, no body.
+    // This used to 400 in the JSON parser before the handler ran, so
+    // the "logout" silently left the session alive.
+    const logout = await api.inject({
+      method: "POST",
+      url: "/api/auth/logout",
+      headers: { cookie, "content-type": "application/json" },
+      payload: "",
+    });
+    expect(logout.statusCode).toBe(204);
+    const me = await api.inject({ method: "GET", url: "/api/auth/me", headers: { cookie } });
+    expect(me.statusCode).toBe(401);
+
+    // Idempotent: repeating it (also whitespace-only) stays a clean 204.
+    const again = await api.inject({
+      method: "POST",
+      url: "/api/auth/logout",
+      headers: { cookie, "content-type": "application/json; charset=utf-8" },
+      payload: "  ",
+    });
+    expect(again.statusCode).toBe(204);
+  });
+
+  it("treats an empty JSON body as no body, but malformed JSON stays an honest 400", async () => {
+    const api = await buildTestApp();
+    // A route that needs fields answers its normal validation error,
+    // naming the field — not a parser error.
+    const empty = await api.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      headers: { "content-type": "application/json" },
+      payload: "",
+    });
+    expect(empty.statusCode).toBe(400);
+    expect(empty.json().error.code).toBe("VALIDATION_ERROR");
+
+    const malformed = await api.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      headers: { "content-type": "application/json" },
+      payload: "{not json",
+    });
+    expect(malformed.statusCode).toBe(400);
+    expect(malformed.json().error.code).toBe("BAD_REQUEST");
+  });
+
+  it("rejects a whitespace-only password and marks private responses no-store", async () => {
+    const api = await buildTestApp();
+    const weak = await register(api, { password: "        " });
+    expect(weak.statusCode).toBe(400);
+    expect(weak.json().error.code).toBe("VALIDATION_ERROR");
+
+    const cookie = cookiePair(await register(api));
+    const me = await api.inject({ method: "GET", url: "/api/auth/me", headers: { cookie } });
+    expect(me.statusCode).toBe(200);
+    expect(me.headers["cache-control"]).toBe("no-store");
+    expect(me.headers["x-content-type-options"]).toBe("nosniff");
+
+    // The public catalog stays cacheable (but still nosniff).
+    const catalog = await api.inject({ method: "GET", url: "/api/products" });
+    expect(catalog.headers["cache-control"]).toBeUndefined();
+    expect(catalog.headers["x-content-type-options"]).toBe("nosniff");
+  });
+
   it("expires sessions by the injected clock: 7 days, or 30 with rememberMe", async () => {
     const api = await buildTestApp();
     const registered = await register(api);

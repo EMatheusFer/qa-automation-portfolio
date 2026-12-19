@@ -92,6 +92,12 @@ async function load(): Promise<void> {
     product.value = result.product;
     quantity.value = clampQuantity(1, result.product.stock);
     status.value = "ready";
+    // Old slug (the API 308-redirects it to the canonical one, and fetch
+    // follows): rewrite the address bar to the canonical slug so the
+    // shared/bookmarked URL is the current one, without a history entry.
+    if (result.product.slug !== slug.value) {
+      void router.replace({ path: `/products/${result.product.slug}`, query: route.query });
+    }
     document.title = `${result.product.name[locale.value]} — QA Store`;
   } catch (error) {
     if (generation !== loadGeneration) return;
