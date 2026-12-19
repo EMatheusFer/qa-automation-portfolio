@@ -213,4 +213,21 @@ describe("CatalogStore", () => {
     store.purge();
     expect(store.list()).toEqual([]);
   });
+
+  it("keeps slug aliases across seeding, but not across reset/purge", () => {
+    const store = new CatalogStore();
+    const lamp = store.findByIdOrSlug("prod_lamp")!;
+    store.replaceProduct({ ...lamp, slug: "halo-desk-lamp-pro" });
+    expect(store.resolveSlugAlias("halo-desk-lamp")).toBe("halo-desk-lamp-pro");
+
+    // Seeding restores the canonical seed slug; the renamed slug
+    // becomes the alias instead of dying silently.
+    store.seed("default");
+    expect(store.findByIdOrSlug("halo-desk-lamp")!.id).toBe("prod_lamp");
+    expect(store.resolveSlugAlias("halo-desk-lamp-pro")).toBe("halo-desk-lamp");
+
+    store.reset("default");
+    expect(store.resolveSlugAlias("halo-desk-lamp-pro")).toBeUndefined();
+    expect(store.findByIdOrSlug("halo-desk-lamp-pro")).toBeUndefined();
+  });
 });

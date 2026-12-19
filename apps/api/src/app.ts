@@ -31,7 +31,14 @@ import {
   type ResolvedCart,
 } from "./cart.js";
 import { AccountAddressNamespaces } from "./account.js";
-import { computeOrderTotals, OrderNamespaces, toPublicOrder } from "./orders.js";
+import {
+  computeOrderTotals,
+  OrderNamespaces,
+  toPublicOrder,
+  type Order,
+  type OrderPayment,
+  type ShippingAddress,
+} from "./orders.js";
 
 export interface BuildAppOptions {
   enableTestApi?: boolean;
@@ -73,7 +80,13 @@ const seedBodySchema = z.object({
 // The minimum is 8 with no symbol/uppercase rules, per the approved product rule.
 const nameSchema = z.string().trim().min(1).max(100);
 const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email());
-const newPasswordSchema = z.string().min(8).max(128);
+// Min. 8 chars, but not whitespace-only: eight spaces meet the length
+// rule while being a guessable non-password.
+const newPasswordSchema = z
+  .string()
+  .min(8)
+  .max(128)
+  .refine((password) => /\S/.test(password), { message: "Password must not be only spaces." });
 
 const registerBodySchema = z.strictObject({
   name: nameSchema,
@@ -304,6 +317,48 @@ function validationErrorBody(error: z.ZodError, code = "VALIDATION_ERROR") {
   return errorBody(code, message);
 }
 
+/**
+ * Whether a checkout retry carrying an already-used Idempotency-Key is
+ * the same purchase as the stored order: same shipping address, same
+ * payment summary, and — when the cart has items again — the same lines.
+ * An empty cart is the normal retry shape (the first checkout cleared
+ * it), so it cannot contradict the stored order; a refilled cart with
+ * different lines is a different purchase reusing the key. Prices are
+ * deliberately not compared: the order snapshot is what was charged,
+ * and a catalog price change between attempts must not turn a retry
+ * into a conflict.
+ */
+function isSamePurchase(
+  order: Order,
+  shippingAddress: ShippingAddress,
+  payment: OrderPayment,
+  cart: ResolvedCart,
+): boolean {
+  const address = order.shippingAddress;
+  const sameAddress =
+    address.fullName === shippingAddress.fullName &&
+    address.email === shippingAddress.email &&
+    address.addressLine === shippingAddress.addressLine &&
+    (address.addressLine2 ?? undefined) === (shippingAddress.addressLine2 ?? undefined) &&
+    address.city === shippingAddress.city &&
+    address.state === shippingAddress.state &&
+    address.postalCode === shippingAddress.postalCode &&
+    address.country === shippingAddress.country;
+  const samePayment =
+    order.payment.method === payment.method &&
+    order.payment.last4 === payment.last4 &&
+    order.payment.expiryMonth === payment.expiryMonth &&
+    order.payment.expiryYear === payment.expiryYear;
+  if (!sameAddress || !samePayment) return false;
+  if (cart.items.length === 0) return true;
+  const lines = (items: { productId: string; quantity: number }[]) =>
+    items
+      .map((item) => `${item.productId}:${item.quantity}`)
+      .sort()
+      .join(",");
+  return lines(cart.items) === lines(order.items);
+}
+
 function parseCorsOrigins(options: BuildAppOptions): string[] {
   if (options.corsOrigins) return options.corsOrigins;
   const fromEnv = process.env.CORS_ORIGINS?.split(",")
@@ -324,6 +379,29 @@ function resolveTestApi(options: BuildAppOptions): boolean {
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? false });
+
+  // An empty body with `Content-Type: application/json` is a common HTTP
+  // client pattern (axios/fetch wrappers that always set the header), not
+  // malformed JSON. Fastify's default parser rejects it with 400 before
+  // the handler runs — which once made logout fail while keeping the
+  // session alive. Treat an empty/whitespace body as "no body" (handlers
+  // that need fields then answer their normal validation 400; body-less
+  // routes like logout and the DELETEs just work). Genuinely malformed
+  // JSON still answers an honest 400 through the error handler below.
+  app.addContentTypeParser("application/json", { parseAs: "string" }, (_request, body, done) => {
+    const text = typeof body === "string" ? body : "";
+    if (text.trim() === "") {
+      done(null, undefined);
+      return;
+    }
+    try {
+      done(null, JSON.parse(text) as unknown);
+    } catch {
+      const error = new Error("Invalid JSON body.") as Error & { statusCode: number };
+      error.statusCode = 400;
+      done(error, undefined);
+    }
+  });
   const namespaces = new CatalogNamespaces();
   const enableTestApi = resolveTestApi(options);
   // Plain reset tokens exist only behind the test API (never in production).
@@ -353,6 +431,26 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     // wait time from cross-origin fetch, and the login screen cannot tell
     // the user how long to wait.
     exposedHeaders: [TEST_RUN_ID_HEADER, "retry-after"],
+  });
+
+  // Baseline response headers: JSON must never be MIME-sniffed into
+  // something else, and private payloads (session, account, cart,
+  // orders, admin, test API) must never sit in a shared/browser cache.
+  // The public catalog stays cacheable.
+  const PRIVATE_PATH_PREFIXES = [
+    "/api/auth/",
+    "/api/account/",
+    "/api/cart",
+    "/api/orders",
+    "/api/admin/",
+    "/api/test/",
+  ];
+  app.addHook("onRequest", async (request, reply) => {
+    reply.header("x-content-type-options", "nosniff");
+    const path = request.url.split("?")[0] ?? "";
+    if (PRIVATE_PATH_PREFIXES.some((prefix) => path.startsWith(prefix))) {
+      reply.header("cache-control", "no-store");
+    }
   });
 
   /**
@@ -537,6 +635,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const catalog = catalogFor(request, reply);
     if (!catalog) return reply;
 
+    // A renamed product keeps its old slug as an alias: answer a
+    // permanent redirect to the canonical slug instead of a 404, so old
+    // links (and the storefront URL) land on the current address.
+    const canonicalSlug = catalog.resolveSlugAlias(request.params.idOrSlug);
+    if (canonicalSlug) {
+      return reply
+        .code(308)
+        .header("location", `/api/products/${canonicalSlug}`)
+        .send({ data: { slug: canonicalSlug } });
+    }
     const product = catalog.findByIdOrSlug(request.params.idOrSlug);
     if (!product) {
       return reply.code(404).send(errorBody("PRODUCT_NOT_FOUND", "Product not found."));
@@ -868,7 +976,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!user) return reply;
 
     // Safe retries: a repeated Idempotency-Key returns the original
-    // order instead of charging stock twice for one checkout.
+    // order instead of charging stock twice for one checkout — but only
+    // for the *same* purchase. Reusing the key with a different payload
+    // or a different cart is a client bug and answers an explicit 409
+    // instead of silently pretending the new purchase happened (the
+    // Stripe-style contract). A key only exists once an order was
+    // created, so a checkout refused by validation/stock checks never
+    // burns the key: fixing the problem and retrying with it works.
     const idempotencyKey = request.headers["idempotency-key"];
     if (
       idempotencyKey !== undefined &&
@@ -879,18 +993,31 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         .code(400)
         .send(errorBody("INVALID_IDEMPOTENCY_KEY", "Invalid Idempotency-Key header."));
     }
-    if (idempotencyKey) {
-      const existing = stores.orders.findByIdempotencyKey(user.id, idempotencyKey);
-      if (existing) {
-        return reply.code(200).send({ data: { order: toPublicOrder(existing) } });
-      }
-    }
 
     const parsed = checkoutBodySchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       return reply.code(400).send(validationErrorBody(parsed.error));
     }
     const { shippingAddress, payment } = parsed.data;
+
+    if (idempotencyKey) {
+      const existing = stores.orders.findByIdempotencyKey(user.id, idempotencyKey);
+      if (existing) {
+        const cart = resolvedCartFor(stores.catalog, stores.cart, user.id);
+        if (!isSamePurchase(existing, shippingAddress, payment, cart)) {
+          return reply
+            .code(409)
+            .send(
+              errorBody(
+                "IDEMPOTENCY_KEY_REUSED",
+                "This Idempotency-Key was already used for a different purchase. " +
+                  "Use a new key for a new checkout.",
+              ),
+            );
+        }
+        return reply.code(200).send({ data: { order: toPublicOrder(existing) } });
+      }
+    }
     const expiryEnd = Date.UTC(payment.expiryYear, payment.expiryMonth, 1);
     if (expiryEnd <= now()) {
       return reply

@@ -15,7 +15,8 @@ Convenções deste projeto, válidas para qualquer agente de IA ou pessoa trabal
 ## Convenções de testabilidade
 
 - Todo elemento interativo relevante tem `data-testid` estável, descritivo e único: um para cada botão/elemento, sem repetir na mesma tela. Em listas, o testid inclui o id ou o slug do nome do item (ex.: `add-to-cart-prod_headphones`, `remove-item-aurora-headphones`). Testid repetido reprova no Code Review.
-- Workers paralelos isolam dados pelo header `x-test-run-id`; seed/reset/purge nunca vazam entre namespaces.
+- **Isolamento base dos testes: dado único por teste + seed/purge por ID via requisição.** Cada teste cria os próprios dados (usuário, produto, pedido) com valores únicos, roda em paralelo sem depender de ordem e limpa só o que criou, pelo ID — o mesmo padrão da empresa do Matheus. É esse o isolamento que os cenários de segurança e concorrência devem usar: sem namespace, para provar o comportamento real compartilhado (dois compradores disputando a última unidade, chave de idempotência de outro usuário, sessão de outro usuário).
+- O header `x-test-run-id` (namespace) é só uma **camada extra**, para cenários que precisam de catálogo controlado inteiro (catálogo vazio, tudo esgotado, seed determinístico) — nunca a base do isolamento, porque namespace pode mascarar comportamento real de concorrência e vazamento entre usuários. Seed/reset/purge nunca vazam entre namespaces.
 - Estado previsível: dados de seed conhecidos e forma de resetar o estado antes dos testes.
 - Nada de depender de rede externa, relógio real ou aleatoriedade sem seed nos cenários testados.
 

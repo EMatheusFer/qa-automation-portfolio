@@ -214,4 +214,72 @@ describe("admin product CRUD API", () => {
     });
     expect(clash.statusCode).toBe(409);
   });
+
+  it("redirects the old slug after a rename and reserves it while the alias lives", async () => {
+    const api = await buildTestApp();
+    const admin = await seedUser(api, "admin");
+    const headers = { cookie: admin };
+
+    const renamed = await api.inject({
+      method: "PATCH",
+      url: "/api/admin/products/prod_lamp",
+      headers,
+      payload: { slug: "halo-desk-lamp-pro" },
+    });
+    expect(renamed.statusCode).toBe(200);
+
+    // Old slug: permanent redirect to the canonical one, not a 404.
+    const oldSlug = await api.inject({ method: "GET", url: "/api/products/halo-desk-lamp" });
+    expect(oldSlug.statusCode).toBe(308);
+    expect(oldSlug.headers.location).toBe("/api/products/halo-desk-lamp-pro");
+    expect(oldSlug.json().data.slug).toBe("halo-desk-lamp-pro");
+
+    const canonical = await api.inject({
+      method: "GET",
+      url: "/api/products/halo-desk-lamp-pro",
+    });
+    expect(canonical.statusCode).toBe(200);
+    expect(canonical.json().data.id).toBe("prod_lamp");
+
+    // The old slug is reserved: another product cannot take it over
+    // while the redirect exists.
+    const hijack = await api.inject({
+      method: "POST",
+      url: "/api/admin/products",
+      headers,
+      payload: { ...NEW_PRODUCT, slug: "halo-desk-lamp" },
+    });
+    expect(hijack.statusCode).toBe(409);
+    expect(hijack.json().error.code).toBe("SLUG_ALREADY_EXISTS");
+
+    // Renaming back makes the original slug canonical again and the
+    // intermediate slug becomes the alias.
+    const back = await api.inject({
+      method: "PATCH",
+      url: "/api/admin/products/prod_lamp",
+      headers,
+      payload: { slug: "halo-desk-lamp" },
+    });
+    expect(back.statusCode).toBe(200);
+    const original = await api.inject({ method: "GET", url: "/api/products/halo-desk-lamp" });
+    expect(original.statusCode).toBe(200);
+    const intermediate = await api.inject({
+      method: "GET",
+      url: "/api/products/halo-desk-lamp-pro",
+    });
+    expect(intermediate.statusCode).toBe(308);
+    expect(intermediate.headers.location).toBe("/api/products/halo-desk-lamp");
+
+    // Deleting the product kills its aliases too: honest 404s.
+    const deleted = await api.inject({
+      method: "DELETE",
+      url: "/api/admin/products/prod_lamp",
+      headers,
+    });
+    expect(deleted.statusCode).toBe(204);
+    for (const slug of ["halo-desk-lamp", "halo-desk-lamp-pro"]) {
+      const gone = await api.inject({ method: "GET", url: `/api/products/${slug}` });
+      expect(gone.statusCode, slug).toBe(404);
+    }
+  });
 });

@@ -422,6 +422,99 @@ describe("checkout / orders API", () => {
     expect(badKey.statusCode).toBe(400);
   });
 
+  it("refuses a reused idempotency key for a different purchase with 409", async () => {
+    const api = await buildTestApp();
+    const { cookie } = await registerUser(api);
+    const headers = { cookie, "idempotency-key": "checkout-attempt-reused" };
+    await addToCart(api, { cookie }, "prod_lamp", 1);
+    const first = await api.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers,
+      payload: CHECKOUT,
+    });
+    expect(first.statusCode).toBe(201);
+
+    // Same key, different shipping address (cart already cleared by the
+    // first checkout): not the same purchase, so no fake success.
+    const differentAddress = await api.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers,
+      payload: {
+        ...CHECKOUT,
+        shippingAddress: { ...CHECKOUT.shippingAddress, addressLine: "Outra Rua, 999" },
+      },
+    });
+    expect(differentAddress.statusCode).toBe(409);
+    expect(differentAddress.json().error.code).toBe("IDEMPOTENCY_KEY_REUSED");
+
+    // Same key and payload, but the cart was refilled with a different
+    // purchase: also a conflict, and the new cart/stock stay untouched.
+    await addToCart(api, { cookie }, "prod_lamp", 2);
+    const differentCart = await api.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers,
+      payload: CHECKOUT,
+    });
+    expect(differentCart.statusCode).toBe(409);
+    expect(differentCart.json().error.code).toBe("IDEMPOTENCY_KEY_REUSED");
+    const cart = await api.inject({ method: "GET", url: "/api/cart", headers: { cookie } });
+    expect(cart.json().data.cart.items).toHaveLength(1);
+    expect(cart.json().data.cart.items[0].quantity).toBe(2);
+    const lamp = await api.inject({ method: "GET", url: "/api/products/prod_lamp" });
+    expect(lamp.json().data.stock).toBe(41);
+    const orders = await api.inject({ method: "GET", url: "/api/orders", headers: { cookie } });
+    expect(orders.json().data.orders).toHaveLength(1);
+
+    // A new key is a new checkout: the refilled cart buys normally.
+    const second = await api.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers: { cookie, "idempotency-key": "checkout-attempt-second" },
+      payload: CHECKOUT,
+    });
+    expect(second.statusCode).toBe(201);
+    expect(second.json().data.order.id).not.toBe(first.json().data.order.id);
+  });
+
+  it("does not burn the idempotency key on a refused checkout, nor leak it across users", async () => {
+    const api = await buildTestApp();
+    const a = await registerUser(api);
+    const b = await registerUser(api);
+    const key = "checkout-attempt-shared-key";
+
+    // Validation failure first: the key must still work afterwards.
+    await addToCart(api, { cookie: a.cookie }, "prod_lamp", 1);
+    const refused = await api.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers: { cookie: a.cookie, "idempotency-key": key },
+      payload: { ...CHECKOUT, payment: { ...CHECKOUT.payment, last4: "42" } },
+    });
+    expect(refused.statusCode).toBe(400);
+    const created = await api.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers: { cookie: a.cookie, "idempotency-key": key },
+      payload: CHECKOUT,
+    });
+    expect(created.statusCode).toBe(201);
+
+    // The same key under another user is that user's own checkout,
+    // never a window into the first user's order.
+    await addToCart(api, { cookie: b.cookie }, "prod_lamp", 1);
+    const otherUser = await api.inject({
+      method: "POST",
+      url: "/api/orders",
+      headers: { cookie: b.cookie, "idempotency-key": key },
+      payload: CHECKOUT,
+    });
+    expect(otherUser.statusCode).toBe(201);
+    expect(otherUser.json().data.order.id).not.toBe(created.json().data.order.id);
+  });
+
   it("isolates orders per user and namespace; purge by id and reset clear them", async () => {
     const api = await buildTestApp();
     const runA = { "x-test-run-id": "orders-a" };
